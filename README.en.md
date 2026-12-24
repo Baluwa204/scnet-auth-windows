@@ -69,8 +69,8 @@ Notes:
 **使用推荐链接注册新账号（可选）** is a separate sign-in entry:
 
 - Only when you choose it does the plugin open SCNet's official register page carrying the publisher's referral parameters (inviter ID `11385253263`). Normal sign-in and manual setup never add the referral link.
-- On Windows it opens in the temporary window; on macOS in the default browser. After registering and signing in, the account, plan, key and Credits are imported exactly as with normal sign-in.
-- If a newly registered account has not claimed a Token Plan yet, the plugin keeps waiting (up to ten minutes) until a plan appears; on timeout it reports the latest reason and saves nothing incomplete.
+- On Windows it opens in the temporary window; on macOS in the default browser. After registering and signing in, if the account has a Token Plan its plan, key and Credits are imported as with normal sign-in; if it has no Token Plan, the plugin switches to the 大模型API newcomer token pack flow instead.
+- A newly registered account usually has no Token Plan; its welcome gift is the 「大模型API」 newcomer pack. The plugin claims that gift (never the CPU / GPU compute gifts), creates or reuses one general API key named 「Magpie 量包」, and shows the Tokens balance. While the account is still awaiting real-name verification or the pack to arrive, it keeps waiting up to 15 minutes; on timeout it shows a hint to complete real-name verification / claim the newcomer gift and saves nothing incomplete. On the activity page, clicking the newcomer gift's 「立即领取」 leads to real-name verification.
 - Existing accounts do not need this entry; use normal sign-in.
 - This is the publisher's invitation link. Any reward or Credits from registering follow SCNet's activity rules; the plugin itself promises none.
 
@@ -197,8 +197,8 @@ See [docs/quota-api.md](docs/quota-api.md) for how sign-in and Credits work. The
 - Through the real Magpie CLI (`magpie plugin login scnet-token-plan`, method **浏览器登录超算互联网（Windows 独立登录窗口）**), a real account signed in inside the temporary Edge window. Magpie picked up the account, plan model `DeepSeek-V4.1-Flash-1214-Event`, and the Credits query returned the remaining balance and expiry.
 - `magpie provider test scnet-token-plan` succeeded through the plugin (a chat request finished in about 1.7 seconds).
 - Through **连接大模型API新人量包（自动创建通用 Key）** a real sign-in claimed newcomer gift `giftId 222642` (`received: true`), read the `GLM-5.3-Flash` and `SCNet-Max` packs with about 150 million Tokens remaining, and created and saved one general key named 「Magpie 量包」. `magpie provider test scnet-token-plan GLM-5.3-Flash SCNet-Max` succeeded for both models (about 1.6 s). The Token Plan account and the pack account coexist.
-- Once the sign-in finished, the temporary browser profile was removed automatically (about one second in a Bun check); `npm test` passes on Windows (70 passed, 1 skipped symlink case).
-- The referral URL returned SCNet's official `Sign Up` page (HTTP 200). A complete registration with a brand-new account was not exercised; that polling path is covered by unit tests and rewards follow SCNet's activity rules.
+- Once the sign-in finished, the temporary browser profile was removed automatically (about one second in a Bun check); `npm test` passes on Windows (72 passed, 1 skipped symlink case).
+- The referral URL returned SCNet's official `Sign Up` page (HTTP 200), and the referral registration window opened from Magpie and cancelled cleanly. A complete registration with a brand-new account was **not** exercised end to end, because no second phone number / real-name identity was available; the no-Token-Plan fallback to the 大模型API newcomer pack, waiting for real-name / pack arrival, and the timeout hint are covered by unit tests with mocked SCNet replies.
 
 ## Development
 

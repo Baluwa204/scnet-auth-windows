@@ -69,11 +69,11 @@ test("the referral registration link is an optional sign-in method that finishes
   assert.equal(landing.searchParams.get("inviterId"), "11385253263")
   assert.match(landing.searchParams.get("marketActivityId"), /^[A-Za-z0-9]{8}$/)
   const browser = fixtureBrowser()
-  const auth = await login({ browserSession: browser, platform: "darwin", url: REFERRAL_URL, referral: true, timeoutMs: 600000 })
+  const auth = await login({ browserSession: browser, platform: "darwin", url: REFERRAL_URL, referral: true, timeoutMs: 900000 })
   assert.equal(auth.url, REFERRAL_URL)
   assert.equal(auth.opened, false)
   assert.match(auth.instructions, /推荐链接/)
-  assert.match(auth.instructions, /10 分钟内有效/)
+  assert.match(auth.instructions, /15 分钟内有效/)
   const got = await auth.callback()
   assert.equal(got.type, "success")
   assert.equal(got.key, "fixture-existing-key")
@@ -93,18 +93,116 @@ test("Windows sign-in reports its own window as already opened and still finishe
   assert.equal(browser.clear.mock.callCount(), 1)
 })
 
-test("referral registration keeps watching while a new account has not claimed a Token Plan yet", async () => {
-  const upstream = api(), stub = globalThis.fetch
-  let planCalls = 0
+test("a new referred account without Token Plan connects its 大模型API newcomer pack", async () => {
+  const paths = []
   mock.method(globalThis, "fetch", async (url, init) => {
-    if (String(url).endsWith("/tokenplan/list") && ++planCalls < 3) return Response.json({ code: "0", data: [] })
-    return stub(url, init)
+    const parsed = new URL(url)
+    paths.push(parsed.pathname)
+    assert.equal(parsed.origin, "https://www.scnet.cn")
+    assert.equal(init.redirect, "error")
+    assert.equal(new Headers(init.headers).has("authorization"), false)
+    switch (parsed.pathname) {
+      case "/acx/user/users/current-user-info":
+        return Response.json({ code: "0", data: { id: "u-new", userName: "新用户" } })
+      case "/acx/charge/account/currentuser/tokenplan/list":
+        return Response.json({ code: "0", data: [] })
+      case "/acx/user/customer/group/curuser-group-list":
+        return Response.json({ code: "0", data: [{ accountId: "acct-new", groupId: "grp-new", accountStatus: "Normal", isGroupLeader: "Leader" }] })
+      case "/home/subject/check-new-user":
+        return Response.json({ success: true, code: 0 })
+      case "/home/subject/new-user-gift/received":
+        return Response.json({ success: true, code: 0, data: [{ giftId: 222642, giftType: "MODEL", received: false }] })
+      case "/home/subject/new-user-gift/redeem":
+        return Response.json({ success: true, code: 0 })
+      case "/acx/charge/account/llmapi/resource/list/statistics":
+        return Response.json({ code: "0", data: { records: [{ id: "gift-1", resourceType: "llmapi", resourceId: "GLM-5.3-Flash", purchaseCount: "10000000", balance: "10000000", status: "enable", expireTime: "2027-01-23T23:59:59" }] } })
+      case "/acx/llm/api-key/create":
+        return Response.json({ code: "0", data: { id: "key-new", apiKeyName: "Magpie 量包", apiKey: "sk-general-test-1234567890" } })
+      default:
+        throw new Error(`unexpected request ${parsed.pathname}`)
+    }
   })
-  const got = await (await login({ browserSession: fixtureBrowser(), referral: true, timeoutMs: 2000, pollMs: 5 })).callback()
+  const browser = fixtureBrowser()
+  const auth = await login({ browserSession: browser, platform: "win32", url: REFERRAL_URL, referral: true, timeoutMs: 900000, pollMs: 5 })
+  assert.equal(auth.opened, true)
+  assert.match(auth.instructions, /推荐链接/)
+  assert.match(auth.instructions, /大模型API/)
+  assert.match(auth.instructions, /实名认证/)
+  assert.match(auth.instructions, /15 分钟内有效/)
+  const got = await auth.callback()
   assert.equal(got.type, "success")
-  assert.equal(got.metadata.scnetUserId, "u-1")
-  assert.equal(planCalls, 3)
-  assert.equal(upstream.mock.callCount() > 0, true)
+  assert.equal(got.key, "sk-general-test-1234567890")
+  assert.deepEqual(got.metadata, {
+    email: "超算互联网 · 新用户 · 大模型API 量包",
+    scnetUserId: "u-new", models: "GLM-5.3-Flash", plan: "llmapi", quota: "llmapi",
+    consoleCookie: "session=fixture", llmAccountId: "acct-new", llmGroupId: "grp-new",
+    llmKeyId: "key-new", llmKeyName: "Magpie 量包", newcomerGift: "claimed",
+  })
+  assert.equal(paths.includes("/acx/charge/account/currentuser/tokenplan/list"), true)
+  assert.equal(paths.includes("/home/subject/new-user-gift/redeem"), true)
+  assert.equal(browser.clear.mock.callCount(), 1)
+})
+
+test("referral sign-in keeps polling while the new account awaits real-name verification and its token pack", async () => {
+  let statsCalls = 0, redeemCalls = 0
+  mock.method(globalThis, "fetch", async url => {
+    const parsed = new URL(url)
+    switch (parsed.pathname) {
+      case "/acx/user/users/current-user-info":
+        return Response.json({ code: "0", data: { id: "u-new", userName: "新用户" } })
+      case "/acx/charge/account/currentuser/tokenplan/list":
+        return Response.json({ code: "0", data: [] })
+      case "/acx/user/customer/group/curuser-group-list":
+        return Response.json({ code: "0", data: [{ accountId: "acct-new", groupId: "grp-new", accountStatus: "Normal", isGroupLeader: "Leader" }] })
+      case "/home/subject/check-new-user":
+        return Response.json({ success: true, code: 0 })
+      case "/home/subject/new-user-gift/received":
+        return Response.json({ success: true, code: 0, data: [{ giftId: 222642, giftType: "MODEL", received: redeemCalls >= 2 }] })
+      case "/home/subject/new-user-gift/redeem":
+        redeemCalls++
+        return redeemCalls < 2 ? Response.json({ success: false, code: "400099", msg: "领取失败，请稍后重试" }) : Response.json({ success: true, code: 0 })
+      case "/acx/charge/account/llmapi/resource/list/statistics":
+        statsCalls++
+        return Response.json({ code: "0", data: { records: statsCalls < 3 ? [] : [{ id: "gift-1", resourceType: "llmapi", resourceId: "GLM-5.3-Flash", purchaseCount: "10000000", balance: "10000000", status: "enable", expireTime: "2027-01-23T23:59:59" }] } })
+      case "/acx/llm/api-key/create":
+        return Response.json({ code: "0", data: { id: "key-new", apiKeyName: "Magpie 量包", apiKey: "sk-general-test-1234567890" } })
+      default:
+        throw new Error(`unexpected request ${parsed.pathname}`)
+    }
+  })
+  const got = await (await login({ browserSession: fixtureBrowser(), referral: true, timeoutMs: 3000, pollMs: 5 })).callback()
+  assert.equal(got.type, "success")
+  assert.equal(got.metadata.plan, "llmapi")
+  assert.equal(got.metadata.email, "超算互联网 · 新用户 · 大模型API 量包")
+  assert.equal(got.metadata.newcomerGift, "already")
+  assert.equal(redeemCalls, 2)
+  assert.equal(statsCalls, 3)
+})
+
+test("referral sign-in times out with the real-name hint when no Token Plan or token pack ever appears", async () => {
+  mock.method(globalThis, "fetch", async url => {
+    const parsed = new URL(url)
+    switch (parsed.pathname) {
+      case "/acx/user/users/current-user-info":
+        return Response.json({ code: "0", data: { id: "u-new", userName: "新用户" } })
+      case "/acx/charge/account/currentuser/tokenplan/list":
+        return Response.json({ code: "0", data: [] })
+      case "/acx/user/customer/group/curuser-group-list":
+        return Response.json({ code: "0", data: [{ accountId: "acct-new", groupId: "grp-new", accountStatus: "Normal", isGroupLeader: "Leader" }] })
+      case "/home/subject/check-new-user":
+        return Response.json({ success: true, code: 0 })
+      case "/home/subject/new-user-gift/received":
+        return Response.json({ success: true, code: 0, data: [] })
+      case "/acx/charge/account/llmapi/resource/list/statistics":
+        return Response.json({ code: "0", data: { records: [] } })
+      default:
+        throw new Error(`unexpected request ${parsed.pathname}`)
+    }
+  })
+  const got = await (await login({ browserSession: fixtureBrowser(), referral: true, timeoutMs: 80, pollMs: 5 })).callback()
+  assert.equal(got.type, "failed")
+  assert.match(got.error, /实名认证/)
+  assert.match(got.error, /新人礼包/)
 })
 
 test("a successful sign-in resolves only after the login window and temporary profile are cleaned up", async () => {

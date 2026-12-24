@@ -1,6 +1,6 @@
 import { createBrowserSession, LoginError } from "./browser-session.mjs"
 import { createWindowsBrowserSession } from "./windows-browser.mjs"
-import { llmAccountInfo } from "./llm-api.mjs"
+import { llmAccountInfo, NoLlmPack } from "./llm-api.mjs"
 import { setTimeout as delay } from "node:timers/promises"
 import { date, hasCredits, planId, planName } from "./quota.mjs"
 
@@ -62,7 +62,7 @@ export async function accountInfo(cookie, signal) {
   if (!Array.isArray(rows)) throw new LoginError("套餐接口结构已变化，请更新插件后重试")
   const active = rows.filter(row => row && planId(row) && (!row.status || row.status === "enable") &&
     (!expiry(row) || Date.parse(expiry(row)) > Date.now()))
-  if (!active.length) throw new NoTokenPlan("此账号没有可用的 Token Plan 套餐，请先在超算互联网开通或续订")
+  if (!active.length) throw new NoTokenPlan("此账号没有可用的 Token Plan 套餐；新用户请使用「连接大模型API新人量包」，已有套餐请在超算互联网开通或续订")
   if (new Set(active.map(planId)).size !== active.length) throw new LoginError("套餐标识重复，无法安全选择，请在超算互联网核对")
   // SCNet holds one Token Plan per account. An exhausted plan can sit beside
   // the next one bought, so prefer Credits left, then the plan ending first.
@@ -126,10 +126,29 @@ export async function startBrowserLogin({
         if (ended) return
         if (cookie) {
           try {
-            const info = llmapi
-              ? await llmAccountInfo(cookie, abort.signal, { account })
-              : await accountInfo(cookie, abort.signal)
-            const metadata = llmapi
+            let info, kind = llmapi ? "llmapi" : "tokenplan"
+            if (llmapi) {
+              info = await llmAccountInfo(cookie, abort.signal, { account })
+            } else {
+              try {
+                info = await accountInfo(cookie, abort.signal)
+              } catch (error) {
+                if (!(referral && error instanceof NoTokenPlan)) throw error
+                // A brand-new referred account usually has no Token Plan yet;
+                // its welcome gift is a general 大模型API token pack instead.
+                try {
+                  info = await llmAccountInfo(cookie, abort.signal, { account })
+                  kind = "llmapi"
+                } catch (fallbackError) {
+                  if (fallbackError instanceof NoLlmPack) {
+                    lastProblem = "注册成功；尚未检测到可用的 Token Plan 或大模型API 量包。请在 SCNet 活动页完成实名认证并领取「大模型API」新人礼包，插件会继续等待。"
+                    throw new NoTokenPlan(lastProblem)
+                  }
+                  throw fallbackError
+                }
+              }
+            }
+            const metadata = kind === "llmapi"
               ? {
                   email: `超算互联网 · ${info.user} · ${info.plan.name}`,
                   scnetUserId: info.userId, models: info.plan.models, plan: "llmapi", quota: "llmapi",
@@ -158,10 +177,13 @@ export async function startBrowserLogin({
   const minutes = Math.max(1, Math.round(timeoutMs / 60000))
   const action = llmapi
     ? "自动读取账号下的大模型API Tokens 量包（如新人礼包，符合条件时会自动领取大模型API 新人礼包），并在 SCNet 控制台创建一把名为「Magpie 量包」的通用 API Key 存入 Magpie（不改动你已有的 Key）"
-    : "自动读取账号、现有套餐密钥和额度并完成连接"
+    : referral
+      ? "自动读取新账号的 Token Plan 套餐；如果没有 Token Plan，则改为连接大模型API 新人量包（自动领取「大模型API」新人礼包，并创建一把名为「Magpie 量包」的通用 API Key 存入 Magpie，不改动你已有的 Key）"
+      : "自动读取账号、现有套餐密钥和额度并完成连接"
+  const referralHint = referral ? "新账号注册后请在活动页完成实名认证（可点击新人礼包的「立即领取」按页面引导认证），插件会自动领取「大模型API」新人礼包并等待到账。" : ""
   const instructions = windows
-    ? `已打开一个仅供本次登录使用的 ${browser.name} 独立窗口${referral ? "（超算互联网推荐链接注册页）" : "（超算互联网官网登录页）"}。请在窗口中完成注册或登录；插件只读取这个临时窗口里 scnet.cn 的会话，不影响你日常浏览器的登录状态。成功后${action}，无需复制 Cookie，随后自动关闭窗口并删除临时登录资料。${minutes} 分钟内有效。`
-    : `${referral ? "请在 " + browser.name + " 中完成超算互联网推荐链接的注册或登录。" : "请在 " + browser.name + " 的官网页面登录。"}插件仅只读获取此浏览器当前资料（${browser.profile || "当前资料"}）中 scnet.cn 的会话；macOS 如弹出钥匙串提示，请允许本次读取。登录后${action}，无需复制 Cookie 或安装扩展。${minutes} 分钟内有效。`
+    ? `已打开一个仅供本次登录使用的 ${browser.name} 独立窗口${referral ? "（超算互联网推荐链接注册页）" : "（超算互联网官网登录页）"}。请在窗口中完成注册或登录；${referralHint}插件只读取这个临时窗口里 scnet.cn 的会话，不影响你日常浏览器的登录状态。成功后${action}，无需复制 Cookie，随后自动关闭窗口并删除临时登录资料。${minutes} 分钟内有效。`
+    : `${referral ? "请在 " + browser.name + " 中完成超算互联网推荐链接的注册或登录。" : "请在 " + browser.name + " 的官网页面登录。"}${referralHint}插件仅只读获取此浏览器当前资料（${browser.profile || "当前资料"}）中 scnet.cn 的会话；macOS 如弹出钥匙串提示，请允许本次读取。登录后${action}，无需复制 Cookie 或安装扩展。${minutes} 分钟内有效。`
   return { url, opened: windows, method: "auto", instructions,
     callback() { if (!started && !ended) { started = true; void watch() }; return result },
   }

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.0 — 2026-12-24
+
+- **New-account referral sign-in continues into the 大模型API newcomer pack.** When a newly registered account has no Token Plan, the referral method switches to the general 大模型API flow: claims the `MODEL` newcomer gift (never compute gifts), reads the token packs, and creates or reuses the `Magpie 量包` general key.
+- **Waits for real-name verification and gift arrival.** If the account is not yet real-named or the token pack has not arrived, the referral flow keeps polling for up to 15 minutes (previously 10) and shows an actionable real-name / claim hint on timeout. Instructions now tell new users to complete real-name verification (clicking the newcomer gift's 立即领取 leads to it).
+- Unit tests for the new-account fallback, waiting through real-name / pack arrival, and the timeout hint.
+- The referral registration link itself, opening its register page and closing the temporary window were exercised for real; a full registration with a brand-new account was not, because no second phone number / real-name identity was available.
+
 ## 0.5.0 — 2026-12-24
 
 - **General 大模型API token packs (new sign-in method).** A second account type, **连接大模型API新人量包（自动创建通用 Key）**, connects the account's general 大模型API packages (e.g. the 1000 万 Tokens newcomer gift for `GLM-5.3-Flash`, or other packs such as `SCNet-Max`). It uses the same browser sign-in window, claims the **大模型API** newcomer gift (`identifies=TJG`, MODEL gift only, never the compute gifts) when eligible, reads the token packs for the account, and saves a general `sk-` key. If no general key is saved for this account yet, the plugin creates one named `Magpie 量包` in the SCNet console (scope ALL, service type model); existing keys are not modified, and later sign-ins reuse the saved key instead of creating another. Manual API-key setup is unchanged and still never creates keys.

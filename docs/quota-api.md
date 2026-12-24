@@ -47,7 +47,7 @@ The normal Windows entry opens the Token Plan SSO URL (`LOGIN_URL` in `browser-l
 
 A second `oauth` method, **使用推荐链接注册新账号（可选）**, opens `REFERRAL_URL` from `referral.mjs` (SCNet's official `/sso/register` page carrying `inviterId=11385253263` and the activity landing page) with the same platform flow: a temporary Edge/Chrome/Brave window on Windows, the default browser on macOS. The normal login entry never carries the referral parameters, and manual setup is unaffected.
 
-Because a newly registered account may land on the activity page before it has claimed a Token Plan, the referral flow treats `NoTokenPlan` as "keep polling" and remembers the last reason for the timeout message. A normal sign-in still fails at once when the account has no active Token Plan.
+Referral sign-in first tries the Token Plan account. When the account has no active Token Plan (`NoTokenPlan`), it switches to the general 大模型API flow (`llmAccountInfo`): claims the `MODEL` newcomer gift when eligible, reads the token packs, and returns a `llmapi` account. While the account is still awaiting real-name verification or its gift pack, `NoLlmPack` keeps polling up to the 15-minute limit and the last reason is shown on timeout. A normal (non-referral) sign-in still fails at once when there is no active Token Plan. This fallback is covered by unit tests with mocked SCNet replies; it has not been run with a real newly registered account.
 
 ### General 大模型API token packs
 
@@ -104,6 +104,6 @@ On Windows the everyday browser's cookie database is exclusively locked while th
 - Real accounts on Edge, Brave and Chrome channels other than Beta
 - A fresh website sign-in followed by the browser's cookie write, end to end with a real account (session import was verified with an already signed-in Chrome Beta)
 - Windows with Chrome or Brave (only Microsoft Edge on Windows was verified with a real account; unit tests use fakes)
-- Completing the referral registration with a brand-new SCNet account end to end (the link and polling path are unit-tested; real verification used the normal sign-in)
+- Completing the referral registration with a brand-new SCNet account end to end (the link, registration window and fallback/polling paths are verified/unit-tested, but real registration needs another phone number and real-name identity, which was unavailable)
 - How long SCNet's website session lasts
 - Running in OpenCode itself

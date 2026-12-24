@@ -79,7 +79,7 @@ export async function SCNetAuthPlugin(input = {}) {
       methods: [
         { type: "oauth", label: BROWSER_LABEL, authorize: () => startBrowserLogin() },
         { type: "oauth", label: "连接大模型API新人量包（自动创建通用 Key）", authorize: (_inputs, context) => startBrowserLogin({ mode: "llmapi", account: context?.account }) },
-        { type: "oauth", label: "使用推荐链接注册新账号（可选）", authorize: () => startBrowserLogin({ url: REFERRAL_URL, referral: true, timeoutMs: 600000 }) },
+        { type: "oauth", label: "使用推荐链接注册新账号（可选）", authorize: () => startBrowserLogin({ url: REFERRAL_URL, referral: true, timeoutMs: 900000 }) },
         signInMethod(), ...management,
       ],
       usage,
