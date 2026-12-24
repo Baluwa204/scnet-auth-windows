@@ -1,15 +1,16 @@
-# SCNet Token Plan for Magpie
+# SCNet Token Plan for Magpie (Windows port)
 
 [简体中文](README.md)
 
-Connects your [SCNet (超算互联网) Token Plan](https://www.scnet.cn/help/docs/mainsite/mass/plans/token-plan.html) to [Magpie](https://usemagpie.ai). Sign in on SCNet's website in your browser; the plugin picks up the account, its existing plan key, the plan's models and the Credits left, and every agent in Magpie can use those models.
+Connects your [SCNet (超算互联网) Token Plan](https://www.scnet.cn/help/docs/mainsite/mass/plans/token-plan.html) to [Magpie](https://usemagpie.ai). Sign in on SCNet's official page; the plugin picks up the account, its existing plan key, the plan's models and the Credits left, and every agent in Magpie can use those models.
 
-- Browser sign-in on SCNet's official page that finishes by itself; no key or cookie to copy
-- Accounts show as "超算互联网 · user · plan", with Credits left, a usage bar and the plan's end date
-- Several accounts, and removal of old ones from within the plugin
-- Streaming and tool calls; Magpie carries OpenAI Chat, Responses and Anthropic Messages clients to SCNet
+This is a derivative of [bbingz/scnet-auth](https://github.com/bbingz/scnet-auth) (MIT, v0.3.6) that adds **Windows browser sign-in** and an **optional referral registration entry**. It is not an official SCNet or Magpie plugin.
 
-An independent MIT-licensed community project, not an official SCNet or Magpie plugin.
+- **Windows browser sign-in:** opens a temporary Edge / Chrome / Brave window owned by the sign-in attempt, reads only that window's `scnet.cn` session over the local DevTools protocol, then closes the window and deletes the temporary profile. Your everyday browser is untouched.
+- **macOS browser sign-in:** unchanged from upstream — the default browser's own SCNet session (with the Keychain prompt).
+- **Optional referral registration:** a separate sign-in method that opens SCNet's official register page with the publisher's referral parameters only when you pick it. Normal sign-in never carries the referral link.
+- **Accounts and Credits:** accounts show as "超算互联网 · user · plan", with Credits left, a usage bar and the plan's end date; several accounts and in-plugin removal.
+- **Inference:** streaming and tool calls; Magpie carries OpenAI Chat, Responses and Anthropic Messages clients to SCNet.
 
 <img src="docs/account-quota.png" width="600" alt="Account and quota in Magpie">
 
@@ -17,33 +18,60 @@ An independent MIT-licensed community project, not an official SCNet or Magpie p
 
 ## Install
 
-In Magpie open **Plugins → Discover**, search for `scnet`, `超算` or `超算互联网`, and install `scnet-auth` from the **Unofficial, on GitHub** section. That section lists plugins their authors publish on GitHub; Magpie has not reviewed them.
+In Magpie open **Plugins → Discover**, search for `scnet`, `超算` or `超算互联网`, and install `scnet-auth-windows` from the **Unofficial, on GitHub** section.
 
 Or from the command line:
 
 ```sh
-magpie plugin add github:bbingz/scnet-auth
+magpie plugin add github:Baluwa204/scnet-auth-windows
 ```
 
-**Updating:** open **Plugins → Installed** and press **Update** on `scnet-auth`. An update reloads the plugin host, so do it while no agent is mid-request.
+If the upstream `scnet-auth` is installed, remove it first with `magpie plugin rm github:bbingz/scnet-auth`: both plugins declare the same provider ID `scnet-token-plan` and would conflict. The provider ID is unchanged, so existing saved accounts keep working.
 
-## Sign in (recommended: browser, macOS)
+**Updating:** open **Plugins → Installed** and press **Update** on `scnet-auth-windows`. An update reloads the plugin host, so do it while no agent is mid-request.
+
+> This repository is not a GitHub fork (Magpie's GitHub plugin list leaves forks out), but it keeps the upstream commit history and the original MIT `LICENSE`.
+
+## Sign in
+
+### Windows (new in this port)
 
 1. Follow Magpie's prompt after installing, or open **Providers**:
    - first account: **Add a provider → From plugins → 超算互联网 · SCNet Token Plan**
-   - more accounts: **Add another … account** on that provider
-2. Choose **浏览器登录超算互联网（macOS 官网）**. Magpie opens SCNet's official login page in your default browser. Password, SMS and QR sign-in all work, and an existing website session is fine too.
-3. When macOS asks for Keychain access, press **Allow**. The plugin needs it to decrypt the browser's SCNet session.
-4. Wait. It usually finishes within a few seconds to half a minute (the browser writes its session to disk with a short delay); the account, models and Credits then appear in Magpie.
+   - more accounts: **Add another … account**
+2. Choose **浏览器登录超算互联网（Windows 独立登录窗口）**.
+3. The plugin opens a dedicated browser window directly on SCNet's official sign-in page. Password, SMS and QR sign-in all work.
+4. Sign in there. Every 2.5 seconds the plugin reads `scnet.cn` cookies from that temporary window and checks the account, its existing plan key, the plan's models and Credits against SCNet's console.
+5. On success the account is saved, the window closes and the temporary browser profile (`%TEMP%\scnet-auth-browser-*`) is deleted. The attempt lasts five minutes.
 
 Notes:
 
-- Supported: Chrome (including Beta/Dev/Canary), Edge and Brave on macOS, as the **default browser**, in a normal window. Private windows can't be read. Only Chrome Beta has been tried with a real account so far.
-- Whatever SCNet account the browser is signed in to is the one connected. To use another, sign out or switch on SCNet first, then start the browser sign-in again.
-- Signing in again with the same user and plan updates that account rather than adding a second one.
-- With no session after five minutes the attempt times out and saves nothing.
+- The window uses a **fresh temporary browser profile**; it neither reads nor changes your everyday browser session, so you sign in to SCNet once in the new window.
+- The default browser is used when it is Edge, Chrome or Brave; otherwise the plugin tries installed Edge → Chrome → Brave. Only these Chromium browsers are supported.
+- Closing the window before sign-in finishes ends the attempt at once with "登录窗口已关闭".
+- If no supported browser is available or the window cannot start, use manual setup below.
 
-On Windows, Linux, Safari or a machine without a desktop, use manual setup.
+### macOS (unchanged from upstream)
+
+1. Open **Providers → Add a provider → From plugins → 超算互联网 · SCNet Token Plan** (or **Add another … account**).
+2. Choose **浏览器登录超算互联网（macOS 默认浏览器）**. Magpie opens SCNet's official login page in your default browser; password, SMS and QR sign-in all work, and an existing website session is fine too.
+3. When macOS asks for Keychain access, press **Allow**. The plugin needs it to decrypt the browser's SCNet session.
+4. Wait. It usually finishes within a few seconds to half a minute; the account, models and Credits then appear in Magpie.
+
+Notes:
+
+- Supported: Chrome (including Beta/Dev/Canary), Edge and Brave on macOS, as the **default browser**, in a normal window. Private windows can't be read. Upstream only tried Chrome Beta with a real account.
+- Whatever SCNet account the browser is signed in to is the one connected. Signing in again with the same user and plan updates that account. With no session after five minutes the attempt times out and saves nothing.
+
+### Optional referral registration
+
+**使用推荐链接注册新账号（可选）** is a separate sign-in entry:
+
+- Only when you choose it does the plugin open SCNet's official register page carrying the publisher's referral parameters (inviter ID `11385253263`). Normal sign-in and manual setup never add the referral link.
+- On Windows it opens in the temporary window; on macOS in the default browser. After registering and signing in, the account, plan, key and Credits are imported exactly as with normal sign-in.
+- If a newly registered account has not claimed a Token Plan yet, the plugin keeps waiting (up to ten minutes) until a plan appears; on timeout it reports the latest reason and saves nothing incomplete.
+- Existing accounts do not need this entry; use normal sign-in.
+- This is the publisher's invitation link. Any reward or Credits from registering follow SCNet's activity rules; the plugin itself promises none.
 
 ## Manual setup (Windows / Linux / Safari / headless)
 
@@ -99,29 +127,33 @@ To remove every account, or the plugin itself:
 
 ```sh
 magpie plugin logout scnet-token-plan
-magpie plugin rm github:bbingz/scnet-auth
+magpie plugin rm github:Baluwa204/scnet-auth-windows
 ```
 
 ## Troubleshooting
 
+**No Windows sign-in window?** Make sure Edge, Chrome or Brave is installed (Edge normally ships with Windows). When the default browser is something else, the plugin looks for installed Edge / Chrome / Brave. If it still fails, the error message points to manual setup.
+
+**"登录窗口已关闭"?** The temporary window was closed before sign-in finished. Start again and let the plugin close it.
+
+**The wrong account was connected?** On Windows the plugin connects the account signed in to its temporary window (not your everyday browser); on macOS the account in the default browser. Use account management to remove the one you don't want.
+
 **Not found in the market?** Search under **Plugins → Discover**; it is in the **Unofficial, on GitHub** section. Magpie caches the GitHub list for about ten minutes; if the section says some plugins couldn't be read, press **Try again**.
-
-**Browser sign-in never finishes?** Make sure you signed in with the **default** browser, in a normal window, and that it is a supported one; allow the Keychain prompt. Manual setup always works.
-
-**The wrong account was connected?** The plugin connects the account the browser is signed in to. Switch accounts on SCNet, sign in again, then remove the one you don't want.
 
 **Credits say the console session expired?** SCNet's website session ended. Sign in through the browser again; model requests are unaffected.
 
-**401 / 403 / 429 from requests?** Check whether the plan has ended or run out of Credits, and that the model ID is exact (case, date and `-Event` suffix). SCNet's errors reach Magpie unchanged so it can retry or switch accounts.
+**401 / 403 / 429 from requests?** Check whether the plan has ended or run out of Credits, and that the model ID is exact (case, date and `-Event` suffix). SCNet's errors reach Magpie unchanged.
 
 **Usage terms.** SCNet allows a Token Plan only for the subscriber's own interactive use in AI tools, not for scripts, app backends or batch calls, and may ban keys that break this. See [SCNet's terms](https://www.scnet.cn/help/docs/mainsite/mass/plans/token-plan.html).
 
 ## Privacy and security
 
-- **Read:** only `scnet.cn` cookies from the default browser's last-used profile, filtered by host and path inside a read-only database query. No other profile is scanned, the cookie database isn't copied, and other sites, passwords and history aren't read. The Keychain secret lives only in memory for the attempt and is cleared after.
-- **Stored:** the plan key, SCNet console session, plan ID and model list, in Magpie's credential file `~/.config/magpie/plugin-auth.json` (or `$XDG_CONFIG_HOME/magpie/plugin-auth.json`).
+- **Read on Windows:** only `scnet.cn` cookies from the temporary browser window and one-off profile started by the plugin, read over the local DevTools protocol on a random `127.0.0.1` port and filtered in-process by host, path, unpartitioned and unexpired status. Your everyday browser data, other sites, passwords and history are not read; the browser is closed and the temporary profile deleted when the attempt ends.
+- **Read on macOS:** only `scnet.cn` cookies from the default browser's last-used profile, filtered by host and path inside a read-only database query. No other profile is scanned, the cookie database isn't copied, and other sites, passwords and history aren't read. The Keychain secret lives only in memory for the attempt and is cleared after.
+- **Stored:** the plan key, SCNet console session, plan ID and model list, in Magpie's credential file `~/.config/magpie/plugin-auth.json` (or `$XDG_CONFIG_HOME/magpie/plugin-auth.json`; on Windows `%USERPROFILE%\.config\magpie\plugin-auth.json`).
 - **Sent:** model requests only to `https://api.scnet.cn/api/llm/v1/chat/completions`; the console session only to fixed `https://www.scnet.cn` query URLs. Neither follows redirects, and neither is sent to the other.
-- **Never:** creates or resets keys, buys plans, or changes browser or system security settings.
+- **Referral link:** opened only when **使用推荐链接注册新账号（可选）** is chosen, pointing at SCNet's official `https://www.scnet.cn/sso/register` page; keys and cookies are never sent to any other host.
+- **Never:** creates or resets keys, buys plans, or changes your everyday browser or system security settings.
 
 ## Technical details
 
@@ -130,17 +162,33 @@ magpie plugin rm github:bbingz/scnet-auth
 | Provider ID | `scnet-token-plan` |
 | Model base URL | `https://api.scnet.cn/api/llm/v1` |
 | Credits endpoint | `https://www.scnet.cn/acx/charge/account/currentuser/tokenplan/list` (an internal console API that may change) |
+| Windows sign-in | throwaway browser profile + `--remote-debugging-port=0` (loopback only) + DevTools `Storage.getCookies` |
+| Referral link | `https://www.scnet.cn/sso/register?...` (see `referral.mjs`, inviter ID `11385253263`) |
 | Runtime | Magpie's bundled Bun; Node.js ≥ 22.13 when run standalone |
 
 See [docs/quota-api.md](docs/quota-api.md) for how sign-in and Credits work. The plugin uses Magpie's OpenCode plugin interface and hasn't been tried in OpenCode itself.
+
+## Relationship to upstream
+
+- Upstream: [bbingz/scnet-auth](https://github.com/bbingz/scnet-auth) v0.3.6 (MIT); original copyright and licence stay in `LICENSE`.
+- Changes here: Windows temporary-window sign-in, optional referral registration entry, Windows unit tests and CI, documentation. macOS sign-in, Credits and inference remain upstream's implementation.
+- Provider ID and stored account shape are unchanged, so this replaces the upstream install in place.
+
+## Verified on this machine (2026-12-24)
+
+- Environment: Windows 11 Home 10.0.26300, Microsoft Edge 159.0.4402.72, Magpie 0.1.7220 (Bun 1.5.0).
+- Through the real Magpie CLI (`magpie plugin login scnet-token-plan`, method **浏览器登录超算互联网（Windows 独立登录窗口）**), a real account signed in inside the temporary Edge window. Magpie picked up the account, plan model `DeepSeek-V4.1-Flash-1214-Event`, and the Credits query returned the remaining balance and expiry.
+- `magpie provider test scnet-token-plan` succeeded through the plugin (a chat request finished in about 1.7 seconds).
+- Once the sign-in finished, the temporary browser profile was removed automatically (about one second in a Bun check); `npm test` passes on Windows (58 passed, 1 skipped symlink case).
+- The referral URL returned SCNet's official `Sign Up` page (HTTP 200). A complete registration with a brand-new account was not exercised; that polling path is covered by unit tests and rewards follow SCNet's activity rules.
 
 ## Development
 
 ```sh
 npm ci --ignore-scripts
-npm test                                   # unit tests
+npm test                                   # unit tests (Linux, macOS, Windows)
 npm pack --dry-run --ignore-scripts
-# macOS with Magpie and Bun installed: real Magpie against a mock SCNet, isolated
+# macOS with Magpie and Bun installed: real Magpie against a mock SCNet (upstream harness, macOS only)
 SCNET_TEST_BUN=/absolute/path/to/bun npm run test:magpie
 ```
 
@@ -150,4 +198,5 @@ The integration run uses temporary directories, fake credentials and a macOS san
 
 - [SCNet Token Plan](https://www.scnet.cn/help/docs/mainsite/mass/plans/token-plan.html)
 - [Magpie plugin guide](https://usemagpie.ai/docs/plugins)
+- [Upstream bbingz/scnet-auth](https://github.com/bbingz/scnet-auth)
 - [Changelog](CHANGELOG.md)

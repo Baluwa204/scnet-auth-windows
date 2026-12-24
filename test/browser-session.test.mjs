@@ -16,7 +16,6 @@ function encrypted(host, value, version = 24) {
 }
 async function fixture(t, { profile = "Default", version = 24 } = {}) {
   const home = await mkdtemp(join(tmpdir(), "scnet-browser-test-"))
-  t.after(() => rm(home, { recursive: true, force: true }))
   const root = join(home, "Library/Application Support/Google/Chrome Beta")
   await mkdir(join(root, "Default/Network"), { recursive: true })
   await writeFile(join(root, "Local State"), JSON.stringify({ profile: { last_used: profile } }))
@@ -36,7 +35,10 @@ async function fixture(t, { profile = "Default", version = 24 } = {}) {
     assert.equal(options.encoding, "buffer")
     return { stdout: Buffer.from(password + "\n") }
   } }
-  t.after(() => { try { db.close() } catch {} })
+  t.after(async () => {
+    try { db.close() } catch {}
+    await rm(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 })
+  })
   return { home, root, path, db, add, options, executions: () => executions }
 }
 
@@ -110,7 +112,12 @@ test("a cookie-file symlink outside the selected profile is refused", async t =>
   const f = await fixture(t)
   f.db.close()
   const outside = join(f.home, "outside.db")
-  await writeFile(outside, await readFile(f.path)); await rm(f.path); await symlink(outside, f.path)
+  await writeFile(outside, await readFile(f.path)); await rm(f.path)
+  try { await symlink(outside, f.path) }
+  catch (error) {
+    if (process.platform === "win32" && ["EPERM", "EACCES"].includes(error.code)) return t.skip("creating symlinks on Windows needs Developer Mode")
+    throw error
+  }
   const session = await createBrowserSession(f.options)
   await assert.rejects(session.readCookie(), /不在当前资料/)
   assert.equal(f.executions(), 0)

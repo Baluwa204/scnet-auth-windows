@@ -17,13 +17,33 @@ Responses are expected as `{code: "0", data: ...}`. A business code `401`/`403` 
 
 Source of the paths and fields: the console bundle `https://www.scnet.cn/ui/console/static/js/16.a21f8a46.js` declares `GET /charge/account/currentuser/tokenplan/list` under `/acx`; `68.c5b19b0a.js` renders its total, used and expiry fields; `2938.13931614.js` scopes usage by `resourceAccountId`. The first lead came from [Ronnie-Young/dsh-scnet-plan](https://github.com/Ronnie-Young/dsh-scnet-plan/blob/main/docs/scnet-api.md); no code was taken from it.
 
-## Browser sign-in (macOS)
+## Browser sign-in
+
+### macOS (upstream flow, unchanged)
 
 1. Magpie opens `https://www.scnet.cn/ac/api/auth/loginSsoRedirect.action?originalUrl=<Token Plan console>` in the default browser. This is the desktop SSO entry SCNet's homepage uses; the user signs in there, and the plugin never sees a password or code.
 2. The plugin asks macOS (NSWorkspace) for the default browser. Chrome (stable, Beta, Dev, Canary), Edge and Brave are supported; anything else gets a message pointing to manual setup.
 3. It reads the browser's `Local State` for the last-used profile, and opens only that profile's `Cookies` database, read-only. The SQL selects only rows for `scnet.cn`, `.scnet.cn`, `www.scnet.cn` and `.www.scnet.cn`, on paths `/`, `/acx` or `/acx/`, that are unpartitioned; expired rows are dropped. Other profiles, sites and tables are never read and the database is never copied.
 4. If those rows are encrypted, the browser's "Safe Storage" secret is read from the macOS Keychain through the normal authorization prompt. Values are decrypted as Chromium does on macOS (`v10`, AES-128-CBC with a PBKDF2 key, and the host hash check of schema 24+; see [Chromium](https://chromium.googlesource.com/chromium/src/+/refs/heads/main/components/os_crypt/sync/os_crypt_mac.mm)). The secret and derived key stay in memory and are cleared when the attempt ends. A refused prompt ends the attempt.
 5. Every 2.5 seconds the cookies are read again and checked against the profile endpoint until SCNet accepts them. Then the plan, key and models are read and the account is saved. There is no local page or listener. With no accepted session after five minutes, the attempt times out and nothing is saved.
+
+### Windows (this port)
+
+Chromium locks the `Cookies` SQLite database of the running everyday profile on Windows, so the macOS database-copy-free approach cannot read it while the user is signing in. Instead:
+
+1. The plugin finds the default Windows browser through the `UserChoice` registry key, preferring Edge, Chrome or Brave, and falls back to their standard install locations. Only these Chromium browsers are supported.
+2. It creates a throwaway profile under the system temp folder (`scnet-auth-browser-*`), launches the browser with `--user-data-dir=<temp>`, `--remote-debugging-port=0` (loopback only) and `--no-first-run` (plus `--edge-skip-compat-layer-relaunch` for Edge), and opens the given SCNet URL in that window. When the default browser is not one of the three, the standard install locations are tried as fallbacks.
+3. It reads `DevToolsActivePort` from the temporary profile and connects to the browser-level WebSocket on `127.0.0.1` with the random path Chromium generated. Only `Storage.getCookies` and `Browser.close` are called; there is no local HTTP server and no page injection.
+4. Cookies are filtered in-process to the same hosts (`scnet.cn`, `.scnet.cn`, `www.scnet.cn`, `.www.scnet.cn`), paths (`/`, `/acx`, `/acx/`), unpartitioned and unexpired rows, with names and values validated against header injection before a `Cookie` header is built.
+5. Every 2.5 seconds the cookie header is checked against the profile endpoint until SCNet accepts it. Then the plan, key and models are read and saved exactly as on macOS. When the attempt ends (success, timeout, cancel or window closed) the plugin asks the browser to close, falls back to `taskkill /T /F` on Windows, and deletes the temporary profile. Only the plugin's own temporary window is read; the everyday browser is untouched.
+
+The normal Windows entry opens the Token Plan SSO URL (`LOGIN_URL` in `browser-login.mjs`). `opened: true` tells Magpie the plugin already opened its window, so Magpie does not open the URL a second time.
+
+### Optional referral registration link
+
+A second `oauth` method, **使用推荐链接注册新账号（可选）**, opens `REFERRAL_URL` from `referral.mjs` (SCNet's official `/sso/register` page carrying `inviterId=11385253263` and the activity landing page) with the same platform flow: a temporary Edge/Chrome/Brave window on Windows, the default browser on macOS. The normal login entry never carries the referral parameters, and manual setup is unaffected.
+
+Because a newly registered account may land on the activity page before it has claimed a Token Plan, the referral flow treats `NoTokenPlan` as "keep polling" and remembers the last reason for the timeout message. A normal sign-in still fails at once when the account has no active Token Plan.
 
 ### Choosing the plan
 
@@ -60,9 +80,13 @@ The loader allows only `https://api.scnet.cn/api/llm/v1/chat/completions`. It dr
 
 Earlier versions tried an isolated browser (0.3.0) and a local SMS form (0.3.1); both were rejected in favour of signing in on SCNet's own page in the user's browser (0.3.2). A local confirmation page after sign-in was removed in 0.3.5. SCNet's CAS refused a localhost callback service, and community plugins such as WorkBuddy rely on vendor login-state APIs that SCNet doesn't offer, so reading the browser's own session is the remaining way to finish sign-in without copying cookies.
 
+On Windows the everyday browser's cookie database is exclusively locked while the browser runs and recent Chromium builds may encrypt cookies with app-bound keys, so a database import is not usable in practice. Other Magpie community plugins (for example TeleAI MaaS and InkStone) use the same temporary-profile-plus-DevTools-protocol pattern on Windows; Windows here follows it while macOS keeps upstream's Keychain flow.
+
 ## Not verified
 
 - Real accounts on Edge, Brave and Chrome channels other than Beta
 - A fresh website sign-in followed by the browser's cookie write, end to end with a real account (session import was verified with an already signed-in Chrome Beta)
+- Windows with Chrome or Brave (only Microsoft Edge on Windows was verified with a real account; unit tests use fakes)
+- Completing the referral registration with a brand-new SCNet account end to end (the link and polling path are unit-tested; real verification used the normal sign-in)
 - How long SCNet's website session lasts
 - Running in OpenCode itself

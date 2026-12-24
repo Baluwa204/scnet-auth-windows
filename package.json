@@ -1,7 +1,7 @@
 {
-  "name": "scnet-auth",
-  "version": "0.3.6",
-  "description": "超算互联网 SCNet Token Plan for Magpie: 中文配置、账号备注、套餐 Credits 额度查询与流式工具调用。",
+  "name": "scnet-auth-windows",
+  "version": "0.4.0",
+  "description": "超算互联网 SCNet Token Plan for Magpie（Windows / macOS）：Windows 独立登录窗口与 macOS 默认浏览器自动登录、可选推荐链接注册、中文配置、Credits 额度查询与流式工具调用。",
   "type": "module",
   "main": "./index.mjs",
   "magpie": {
@@ -13,6 +13,8 @@
     "quota.mjs",
     "browser-login.mjs",
     "browser-session.mjs",
+    "windows-browser.mjs",
+    "referral.mjs",
     "README.md",
     "README.en.md",
     "docs/",
@@ -23,7 +25,9 @@
     "test:magpie": "node scripts/test-magpie.mjs"
   },
   "keywords": [
+    "magpie",
     "magpie-plugin",
+    "windows",
     "opencode",
     "opencode-plugin",
     "provider",
@@ -34,11 +38,11 @@
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/bbingz/scnet-auth.git"
+    "url": "git+https://github.com/Baluwa204/scnet-auth-windows.git"
   },
-  "homepage": "https://github.com/bbingz/scnet-auth#readme",
+  "homepage": "https://github.com/Baluwa204/scnet-auth-windows#readme",
   "bugs": {
-    "url": "https://github.com/bbingz/scnet-auth/issues"
+    "url": "https://github.com/Baluwa204/scnet-auth-windows/issues"
   },
   "license": "MIT",
   "engines": {

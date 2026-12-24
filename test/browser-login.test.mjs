@@ -1,7 +1,9 @@
 import assert from "node:assert/strict"
 import { test, afterEach, mock } from "node:test"
+import { setTimeout as delay } from "node:timers/promises"
 import { SCNetAuthPlugin } from "../index.mjs"
 import { accountInfo, startBrowserLogin } from "../browser-login.mjs"
+import { REFERRAL_URL } from "../referral.mjs"
 
 afterEach(() => mock.restoreAll())
 const subscription = (extra = {}) => ({ resourceAccountId: "plan-a", resourceId: "event-code", name: "活动套餐", status: "enable", maxExpireTime: "2099-01-01 00:00:00", ...extra })
@@ -33,9 +35,10 @@ test("official sign-in completes by itself and keeps the manual fallback", async
   const hooks = await SCNetAuthPlugin()
   assert.equal(hooks.auth.methods[0].type, "oauth")
   assert.equal(hooks.auth.methods[0].prompts, undefined)
-  assert.equal(hooks.auth.methods[1].type, "api")
+  assert.equal(hooks.auth.methods[1].type, "oauth")
+  assert.equal(hooks.auth.methods[2].type, "api")
   const browser = fixtureBrowser()
-  const auth = await login({ browserSession: browser })
+  const auth = await login({ browserSession: browser, platform: "darwin" })
   assert.equal(new URL(auth.url).origin, "https://www.scnet.cn")
   assert.equal(auth.opened, false)
   assert.equal(auth.method, "auto")
@@ -45,6 +48,91 @@ test("official sign-in completes by itself and keeps the manual fallback", async
     email: "超算互联网 · 测试账号 · 活动套餐", scnetUserId: "u-1", models: "DeepSeek-V4.1-Flash-1017-Event",
     plan: "custom", quota: "console", consoleCookie: "session=fixture", quotaPlan: "plan-a",
   } })
+  assert.equal(browser.clear.mock.callCount(), 1)
+})
+
+test("the referral registration link is an optional sign-in method that finishes the same way", async () => {
+  api()
+  const hooks = await SCNetAuthPlugin()
+  const referral = hooks.auth.methods[1]
+  assert.equal(referral.label, "使用推荐链接注册新账号（可选）")
+  assert.equal(referral.prompts, undefined)
+  const target = new URL(REFERRAL_URL)
+  assert.equal(target.origin, "https://www.scnet.cn")
+  assert.equal(target.pathname, "/sso/register")
+  const service = new URL(target.searchParams.get("service"))
+  assert.equal(service.pathname, "/ac/api/auth/loginSsoRedirect.action")
+  const landing = new URL(service.searchParams.get("originalUrl"))
+  assert.equal(landing.pathname, "/home/subject/tjg/index.html")
+  assert.equal(landing.searchParams.get("show"), "true")
+  assert.equal(landing.searchParams.get("inviterId"), "11385253263")
+  assert.match(landing.searchParams.get("marketActivityId"), /^[A-Za-z0-9]{8}$/)
+  const browser = fixtureBrowser()
+  const auth = await login({ browserSession: browser, platform: "darwin", url: REFERRAL_URL, referral: true, timeoutMs: 600000 })
+  assert.equal(auth.url, REFERRAL_URL)
+  assert.equal(auth.opened, false)
+  assert.match(auth.instructions, /推荐链接/)
+  assert.match(auth.instructions, /10 分钟内有效/)
+  const got = await auth.callback()
+  assert.equal(got.type, "success")
+  assert.equal(got.key, "fixture-existing-key")
+})
+
+test("Windows sign-in reports its own window as already opened and still finishes automatically", async () => {
+  api()
+  const browser = fixtureBrowser()
+  const auth = await login({ browserSession: browser, platform: "win32", timeoutMs: 300000 })
+  assert.equal(auth.url, "https://www.scnet.cn/ac/api/auth/loginSsoRedirect.action?originalUrl=" + encodeURIComponent("https://www.scnet.cn/ui/console/index.html#/llm/token-plan"))
+  assert.equal(auth.opened, true)
+  assert.match(auth.instructions, /独立窗口/)
+  assert.match(auth.instructions, /5 分钟内有效/)
+  const got = await auth.callback()
+  assert.equal(got.type, "success")
+  assert.equal(got.metadata.scnetUserId, "u-1")
+  assert.equal(browser.clear.mock.callCount(), 1)
+})
+
+test("referral registration keeps watching while a new account has not claimed a Token Plan yet", async () => {
+  const upstream = api(), stub = globalThis.fetch
+  let planCalls = 0
+  mock.method(globalThis, "fetch", async (url, init) => {
+    if (String(url).endsWith("/tokenplan/list") && ++planCalls < 3) return Response.json({ code: "0", data: [] })
+    return stub(url, init)
+  })
+  const got = await (await login({ browserSession: fixtureBrowser(), referral: true, timeoutMs: 2000, pollMs: 5 })).callback()
+  assert.equal(got.type, "success")
+  assert.equal(got.metadata.scnetUserId, "u-1")
+  assert.equal(planCalls, 3)
+  assert.equal(upstream.mock.callCount() > 0, true)
+})
+
+test("a successful sign-in resolves only after the login window and temporary profile are cleaned up", async () => {
+  api()
+  let release, started = false
+  const cleaned = new Promise(resolve => { release = resolve })
+  const browser = { ...fixtureBrowser(), clear: () => { started = true; return cleaned } }
+  const auth = await login({ browserSession: browser, platform: "win32", timeoutMs: 2000, pollMs: 5 })
+  let settled = false
+  const pending = auth.callback().then(value => { settled = true; return value })
+  while (!started) await delay(1)
+  await delay(10)
+  assert.equal(settled, false)
+  release()
+  const got = await pending
+  assert.equal(got.type, "success")
+  assert.equal(settled, true)
+})
+
+test("a normal sign-in without any Token Plan still fails immediately with the plan hint", async () => {
+  mock.method(globalThis, "fetch", async url => {
+    if (String(url).endsWith("/current-user-info")) return Response.json({ code: "0", data: { id: "u-1", userName: "测试账号" } })
+    if (String(url).endsWith("/tokenplan/list")) return Response.json({ code: "0", data: [] })
+    throw Error("Unexpected console request")
+  })
+  const browser = fixtureBrowser()
+  const got = await (await login({ browserSession: browser, timeoutMs: 2000, pollMs: 5 })).callback()
+  assert.equal(got.type, "failed")
+  assert.match(got.error, /Token Plan 套餐/)
   assert.equal(browser.clear.mock.callCount(), 1)
 })
 

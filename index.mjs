@@ -1,6 +1,7 @@
 import { cookieError, date, planId, planName, plans, usage } from "./quota.mjs"
 import { startBrowserLogin } from "./browser-login.mjs"
 import { accountManagement } from "./accounts.mjs"
+import { REFERRAL_URL } from "./referral.mjs"
 import { isAbsolute } from "node:path"
 import { readFileSync } from "node:fs"
 
@@ -10,6 +11,11 @@ const ICON = JSON.parse(readFileSync(new URL("./package.json", import.meta.url),
 const BASE = "https://api.scnet.cn/api/llm/v1"
 const DEFAULT_MODEL = "DeepSeek-V4.1-Flash-1017-Event"
 const NPM = "@ai-sdk/openai-compatible"
+const BROWSER_LABEL = process.platform === "win32"
+  ? "浏览器登录超算互联网（Windows 独立登录窗口）"
+  : process.platform === "darwin"
+    ? "浏览器登录超算互联网（macOS 默认浏览器）"
+    : "浏览器登录超算互联网（官网）"
 
 function modelIds(value) {
   if (value === undefined || value === "") return [DEFAULT_MODEL]
@@ -70,7 +76,11 @@ export async function SCNetAuthPlugin(input = {}) {
       provider: ID,
       // SCNet's mark, embedded so it also shows when the app cannot reach image hosts.
       icon: ICON,
-      methods: [{ type: "oauth", label: "浏览器登录超算互联网（macOS 官网）", authorize: () => startBrowserLogin() }, signInMethod(), ...management],
+      methods: [
+        { type: "oauth", label: BROWSER_LABEL, authorize: () => startBrowserLogin() },
+        { type: "oauth", label: "使用推荐链接注册新账号（可选）", authorize: () => startBrowserLogin({ url: REFERRAL_URL, referral: true, timeoutMs: 600000 }) },
+        signInMethod(), ...management,
+      ],
       usage,
       async loader(getAuth) {
         requireKey(await getAuth())

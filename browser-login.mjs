@@ -1,8 +1,10 @@
 import { createBrowserSession, LoginError } from "./browser-session.mjs"
+import { createWindowsBrowserSession } from "./windows-browser.mjs"
 import { setTimeout as delay } from "node:timers/promises"
 import { date, hasCredits, planId, planName } from "./quota.mjs"
 
 const ORIGIN = "https://www.scnet.cn"
+export const LOGIN_URL = "https://www.scnet.cn/ac/api/auth/loginSsoRedirect.action?originalUrl=" + encodeURIComponent("https://www.scnet.cn/ui/console/index.html#/llm/token-plan")
 const PATHS = {
   profile: "/user/users/current-user-info",
   plans: "/charge/account/currentuser/tokenplan/list",
@@ -11,6 +13,7 @@ const PATHS = {
 }
 
 class SignedOut extends LoginError {}
+export class NoTokenPlan extends LoginError {}
 
 async function json(path, cookie, signal) {
   let response, body
@@ -53,7 +56,7 @@ export async function accountInfo(cookie, signal) {
   if (!Array.isArray(rows)) throw new LoginError("套餐接口结构已变化，请更新插件后重试")
   const active = rows.filter(row => row && planId(row) && (!row.status || row.status === "enable") &&
     (!expiry(row) || Date.parse(expiry(row)) > Date.now()))
-  if (!active.length) throw new LoginError("此账号没有可用的 Token Plan 套餐，请先在超算互联网开通或续订")
+  if (!active.length) throw new NoTokenPlan("此账号没有可用的 Token Plan 套餐，请先在超算互联网开通或续订")
   if (new Set(active.map(planId)).size !== active.length) throw new LoginError("套餐标识重复，无法安全选择，请在超算互联网核对")
   // SCNet holds one Token Plan per account. An exhausted plan can sit beside
   // the next one bought, so prefer Credits left, then the plan ending first.
@@ -80,22 +83,32 @@ export async function accountInfo(cookie, signal) {
     plan: { id: planId(row), name: planName(row), models } }
 }
 
-// Magpie opens the official website. Once SCNet accepts the current browser
-// session, the account is saved; there is nothing else to confirm.
-export async function startBrowserLogin({ timeoutMs = 300000, pollMs = 2500, browserSession } = {}) {
+// macOS: Magpie opens the official website in the default browser and the
+// plugin reads that browser's own SCNet session. Windows: the plugin opens a
+// throwaway browser window on the official page and reads its session over
+// the local DevTools protocol. Either way there is nothing else to confirm.
+export async function startBrowserLogin({ timeoutMs = 300000, pollMs = 2500, browserSession, platform = process.platform, url = LOGIN_URL, referral = false } = {}) {
   const abort = new AbortController()
-  const browser = browserSession ?? await createBrowserSession({ signal: abort.signal })
-  let ended = false, started = false, resolve
+  const windows = platform === "win32"
+  const browser = browserSession ?? (windows
+    ? await createWindowsBrowserSession({ signal: abort.signal, url, platform })
+    : await createBrowserSession({ signal: abort.signal }))
+  let ended = false, started = false, resolve, lastProblem
   const result = new Promise(done => { resolve = done })
   const finish = value => {
     if (ended) return
     ended = true
     clearTimeout(timer)
     abort.abort()
-    browser.clear()
-    resolve(value)
+    // Let a browser-backed attempt finish closing its window and removing its
+    // temporary profile before the result reaches Magpie. An injected test
+    // session returns undefined here and resolves on the next microtask.
+    Promise.resolve()
+      .then(() => browser.clear())
+      .catch(() => {})
+      .finally(() => resolve(value))
   }
-  const timer = setTimeout(() => finish({ type: "failed", error: "登录已超时，请重新登录超算互联网" }), timeoutMs)
+  const timer = setTimeout(() => finish({ type: "failed", error: lastProblem ?? "登录已超时，请重新登录超算互联网" }), timeoutMs)
   async function watch() {
     try {
       while (!ended) {
@@ -108,7 +121,13 @@ export async function startBrowserLogin({ timeoutMs = 300000, pollMs = 2500, bro
               email: `超算互联网 · ${info.user} · ${info.plan.name}`,
               scnetUserId: info.userId, models: info.plan.models, plan: "custom", quota: "console", consoleCookie: cookie, quotaPlan: info.plan.id,
             } })
-          } catch (error) { if (!(error instanceof SignedOut)) throw error }
+          } catch (error) {
+            if (error instanceof SignedOut) { /* keep polling */ }
+            // A new account created through the referral link may need a moment
+            // on SCNet to claim its Token Plan; keep watching instead of failing.
+            else if (referral && error instanceof NoTokenPlan) lastProblem = error.message
+            else throw error
+          }
         }
         await delay(pollMs, undefined, { signal: abort.signal })
       }
@@ -116,9 +135,11 @@ export async function startBrowserLogin({ timeoutMs = 300000, pollMs = 2500, bro
       if (!ended) finish({ type: "failed", error: error instanceof LoginError ? error.message : "读取官网登录结果失败，请重新登录" })
     }
   }
-  return { url: "https://www.scnet.cn/ac/api/auth/loginSsoRedirect.action?originalUrl=" + encodeURIComponent("https://www.scnet.cn/ui/console/index.html#/llm/token-plan"),
-    opened: false, method: "auto",
-    instructions: `请在 ${browser.name} 的官网页面登录。插件仅只读获取此浏览器当前资料（${browser.profile || "当前资料"}）中 scnet.cn 的会话；macOS 如弹出钥匙串提示，请允许本次读取。登录后自动读取账号、现有套餐密钥和额度并完成连接，无需复制 Cookie 或安装扩展。五分钟内有效。`,
+  const minutes = Math.max(1, Math.round(timeoutMs / 60000))
+  const instructions = windows
+    ? `已打开一个仅供本次登录使用的 ${browser.name} 独立窗口${referral ? "（超算互联网推荐链接注册页）" : "（超算互联网官网登录页）"}。请在窗口中完成注册或登录；插件只读取这个临时窗口里 scnet.cn 的会话，不影响你日常浏览器的登录状态。成功后自动读取账号、现有套餐密钥和额度并完成连接，无需复制 Cookie，随后自动关闭窗口并删除临时登录资料。${minutes} 分钟内有效。`
+    : `${referral ? "请在 " + browser.name + " 中完成超算互联网推荐链接的注册或登录。" : "请在 " + browser.name + " 的官网页面登录。"}插件仅只读获取此浏览器当前资料（${browser.profile || "当前资料"}）中 scnet.cn 的会话；macOS 如弹出钥匙串提示，请允许本次读取。登录后自动读取账号、现有套餐密钥和额度并完成连接，无需复制 Cookie 或安装扩展。${minutes} 分钟内有效。`
+  return { url, opened: windows, method: "auto", instructions,
     callback() { if (!started && !ended) { started = true; void watch() }; return result },
   }
 }

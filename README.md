@@ -1,15 +1,16 @@
-# 超算互联网 · SCNet Token Plan（Magpie 插件）
+# 超算互联网 · SCNet Token Plan（Magpie 插件 · Windows 移植版）
 
 [English](README.en.md)
 
 把你的[超算互联网 Token Plan](https://www.scnet.cn/help/docs/mainsite/mass/plans/token-plan.html)接入 [Magpie](https://usemagpie.ai)。在浏览器里登录 SCNet 官网，插件自动读取账号、现有套餐 Key、套餐模型和剩余 Credits，Magpie 里的各个 Agent 就能直接使用这些模型。
 
-- 浏览器登录：用 SCNet 官方登录页，登录后自动完成，不用复制 Key 或 Cookie
-- 账号显示为「超算互联网 · 用户名 · 套餐名」，带剩余 Credits、用量进度和到期时间
-- 支持多个账号，可在插件内移除旧账号
-- 流式输出和工具调用；Magpie 负责把 OpenAI Chat、Responses、Anthropic Messages 协议转发给 SCNet
+这是 [bbingz/scnet-auth](https://github.com/bbingz/scnet-auth)（MIT，v0.3.6）的衍生版本，新增 **Windows 自动登录** 和 **可选的推荐链接注册入口**。不是 SCNet 或 Magpie 官方插件。
 
-社区开源项目（MIT），不是 SCNet 或 Magpie 官方插件。
+- **Windows 浏览器登录：** 插件打开一个仅供本次登录使用的 Edge / Chrome / Brave 独立窗口，登录后自动读取会话、关闭窗口并删除临时资料，不碰你日常浏览器的资料
+- **macOS 浏览器登录：** 沿用上游方式，使用默认浏览器并读取其现有 SCNet 会话（首次会弹钥匙串授权）
+- **可选推荐链接注册：** 单独一个登录方式，只有主动选择时才会打开带推荐参数的官方注册页；普通登录不带推荐链接
+- **账号与额度：** 账号显示为「超算互联网 · 用户名 · 套餐名」，带剩余 Credits、用量进度和到期时间；支持多账号、移除旧账号
+- **模型调用：** 流式输出和工具调用；Magpie 负责把 OpenAI Chat、Responses、Anthropic Messages 协议转发给 SCNet
 
 <img src="docs/account-quota.png" width="600" alt="Magpie 中的账号与额度">
 
@@ -17,37 +18,65 @@
 
 ## 安装
 
-在 Magpie 打开 **插件 → 发现**，搜索「超算」「超算互联网」或「scnet」，在「非官方插件 · GitHub」区找到 `scnet-auth`，点 **安装**。这个区域列的是作者自行发布到 GitHub 的插件，未经 Magpie 官方审核。
+在 Magpie 打开 **插件 → 发现**，搜索「超算」「超算互联网」或 `scnet`，在「非官方插件 · GitHub」区找到 `scnet-auth-windows`，点 **安装**。
 
-也可以用命令行：
+也可以命令行安装：
 
 ```sh
-magpie plugin add github:bbingz/scnet-auth
+magpie plugin add github:Baluwa204/scnet-auth-windows
 ```
 
-**更新：** 打开 **插件 → 已安装**，在 `scnet-auth` 上点 **更新**。更新会重新加载插件进程，建议在没有 Agent 正在请求时进行。
+如果之前装过上游的 `scnet-auth`，请先 `magpie plugin rm github:bbingz/scnet-auth` 再安装本插件：两个插件声明同一个供应商 ID `scnet-token-plan`，同时装会冲突。Provider ID 没有变，已有账号记录继续有效。
 
-## 登录（推荐：浏览器登录，macOS）
+**更新：** 打开 **插件 → 已安装**，在 `scnet-auth-windows` 上点 **更新**。更新会重新加载插件进程，建议在没有 Agent 正在请求时进行。
+
+> 本仓库不是 GitHub Fork（Magpie 的 GitHub 插件列表会排除 Fork），但保留了上游的提交历史和原始 MIT `LICENSE`。
+
+## 浏览器登录
+
+### Windows（本移植版新增）
 
 1. 安装后按 Magpie 的提示登录；或打开 **供应商**：
    - 第一次添加：**添加供应商 → 来自插件 → 超算互联网 · SCNet Token Plan**
    - 已有账号：在该供应商里点 **添加另一个 … 账号**
-2. 选择 **浏览器登录超算互联网（macOS 官网）**。Magpie 会在默认浏览器打开 SCNet 官方登录页，用账号密码、短信或扫码登录都可以；浏览器里已经登录过的也行。
-3. macOS 弹出「钥匙串访问」提示时，点 **允许**。插件需要用它解密浏览器里的 SCNet 登录状态。
-4. 等待自动完成。通常几秒到半分钟（浏览器把登录状态写入磁盘需要一点时间），之后 Magpie 里就会出现账号、模型和剩余 Credits。
+2. 选择 **浏览器登录超算互联网（Windows 独立登录窗口）**。
+3. 插件打开一个专用浏览器窗口，直接进入 SCNet 官方登录页。账号密码、短信、扫码登录都可以。
+4. 在窗口里完成登录。插件每 2.5 秒读取一次这个临时窗口里 `scnet.cn` 的会话，并向 SCNet 控制台核对账号、现有套餐密钥、套餐模型和额度。
+5. 成功后自动保存，窗口自动关闭，临时浏览器资料（`%TEMP%\scnet-auth-browser-*`）被删除。五分钟内有效。
 
 说明：
 
-- 支持 macOS 上的 Chrome（含 Beta / Dev / Canary）、Edge、Brave，要求是**默认浏览器**的普通窗口，无痕窗口的登录读不到。目前只用 Chrome Beta 做过真实账号验证。
-- 浏览器里登录的是哪个 SCNet 账号，就连接哪个。要换账号，先在官网退出或切换，再重新发起浏览器登录。
-- 同一用户、同一套餐再次登录，会更新原来的账号，不会重复添加。
-- 五分钟内没读到登录结果会超时，不保存任何内容。
+- 窗口使用**全新的临时浏览器资料**，不会读取或改动你日常浏览器的登录状态；因此需要在这个新窗口里重新登录一次 SCNet。
+- 默认使用系统的默认浏览器；如果默认浏览器不是 Edge、Chrome 或 Brave，会按 Edge → Chrome → Brave 的顺序找已安装的浏览器。只支持 Chromium 内核的这三家。
+- 在登录完成前关掉窗口，会立即提示「登录窗口已关闭」，重新发起即可。
+- 浏览器读不到（例如只装了其他浏览器、没有桌面环境）时，用下面的手动配置。
 
-Windows、Linux、Safari 或没有桌面环境时，用下面的手动配置。
+### macOS（沿用上游）
+
+1. 打开 **供应商 → 添加供应商 → 来自插件 → 超算互联网 · SCNet Token Plan**（或 **添加另一个 … 账号**）。
+2. 选择 **浏览器登录超算互联网（macOS 默认浏览器）**。Magpie 会在默认浏览器打开 SCNet 官方登录页，账号密码、短信或扫码登录均可；浏览器里已经登录过的也行。
+3. macOS 弹出「钥匙串访问」提示时点 **允许**，插件用它解密浏览器里的 SCNet 登录状态。
+4. 等待自动完成。通常几秒到半分钟，之后 Magpie 里会出现账号、模型和剩余 Credits。
+
+说明：
+
+- 支持 macOS 上的 Chrome（含 Beta / Dev / Canary）、Edge、Brave，要求是**默认浏览器**的普通窗口；无痕窗口读不到。上游只用 Chrome Beta 做过真实账号验证。
+- 浏览器里登录的是哪个 SCNet 账号，就连接哪个。要换账号，先在官网退出或切换，再重新发起。
+- 同一用户、同一套餐再次登录会更新原账号，不会重复添加。五分钟内没读到会话会超时，不保存任何内容。
+
+### 使用推荐链接注册新账号（可选）
+
+登录方式里的 **使用推荐链接注册新账号（可选）** 是一个独立入口：
+
+- 只有主动选择它时，插件才会打开带推荐参数的 SCNet 官方注册页（推荐人 ID `11385253263`）。普通浏览器登录、手动配置都不会带推荐链接。
+- Windows 在独立临时窗口打开；macOS 在默认浏览器打开。注册完成并登录后，后续自动读取账号、套餐、Key 和额度与普通登录一致。
+- 新注册账号如果还没领取或开通 Token Plan，插件会继续等待（最长 10 分钟），直到套餐可用；超时会显示最近一次原因，不保存不完整的凭据。
+- 已有账号不需要使用这个入口，直接用普通登录即可。
+- 这是发布者的邀请链接。注册是否获得奖励或额度以 SCNet 活动页面规则为准，插件本身不承诺任何奖励。
 
 ## 手动配置（Windows / Linux / Safari / 无桌面）
 
-选择 **手动配置 API Key（高级 / 无桌面环境）**，按向导填写：
+浏览器登录不可用时，选择 **手动配置 API Key（高级 / 无桌面环境）**：
 
 | 步骤 | 怎么填 |
 | --- | --- |
@@ -73,7 +102,7 @@ Cookie 相当于登录凭据，不要发到 Issue、聊天或截图里。
 
 ## 模型
 
-- 浏览器登录：自动使用该套餐包含的模型。
+- 浏览器登录自动使用该套餐包含的模型。
 - 在 Agent 里选择 `scnet-token-plan/<模型 ID>`，例如 `scnet-token-plan/DeepSeek-V4.1-Flash-1017-Event`。
 - 插件只列出你的套餐包含的模型，不会把 SCNet 平台上的全部模型都加进来。
 - SCNet 没有公布上下文和输出长度上限，插件不设置（显示为 0，即未指定）。
@@ -83,8 +112,8 @@ Cookie 相当于登录凭据，不要发到 Issue、聊天或截图里。
 账号下会显示剩余 Credits、已用 / 总额、用量百分比和套餐到期时间。
 
 - Credits 由 SCNet 按模型折算，不等于 token 数。
-- 额度查询绑定登录时选中的套餐。套餐用完后**新买了套餐**，请重新浏览器登录一次，额度才会切换到新套餐。
-- 额度查询失败（会话过期、网络问题等）只影响额度显示，不影响模型调用。重新浏览器登录即可恢复。
+- 额度查询绑定登录时选中的套餐。套餐用完后**新买了套餐**，请重新登录一次，额度才会切换到新套餐。
+- 额度查询失败（会话过期、网络问题等）只影响额度显示，不影响模型调用。重新登录即可恢复。
 
 ## 移除账号
 
@@ -99,35 +128,40 @@ Cookie 相当于登录凭据，不要发到 Issue、聊天或截图里。
 
 ```sh
 magpie plugin logout scnet-token-plan
-magpie plugin rm github:bbingz/scnet-auth
+magpie plugin rm github:Baluwa204/scnet-auth-windows
 ```
 
 ## 常见问题
 
-**市场里搜不到？**
-确认在 **插件 → 发现** 里搜索，结果在「非官方插件 · GitHub」区。Magpie 会缓存 GitHub 列表约十分钟；如果该区提示有插件没能读取，点 **重试**。
+**Windows 上没弹出登录窗口？**
+确认系统里装有 Edge、Chrome 或 Brave 之一（Microsoft Edge 通常随 Windows 自带）。默认浏览器是其他浏览器（如 360、夸克等）时，插件会自动寻找已安装的 Edge / Chrome / Brave。仍然失败会给出中文提示，可改用手动配置。
 
-**浏览器登录一直没完成，最后超时？**
-确认登录的是**默认浏览器**、普通窗口，且是上面支持的浏览器；钥匙串提示需要点 **允许**。仍不行可以用手动配置。
+**提示「登录窗口已关闭」？**
+在登录完成前关掉了独立窗口。重新发起登录，这次等它自动关闭即可。
 
 **连接成了另一个账号？**
-插件连接的是浏览器当前登录的 SCNet 账号。在官网切换账号后重新登录，再用「移除账号」删掉不需要的那个。
+Windows 连接的是独立登录窗口里登录的账号（不是你日常浏览器里的账号）；macOS 连接的是默认浏览器当前登录的账号。用「管理已保存账号」移除不需要的那个。
+
+**市场里搜不到？**
+确认在 **插件 → 发现** 里搜索，结果在「非官方插件 · GitHub」区。Magpie 会缓存 GitHub 列表约十分钟；如果该区提示有插件没能读取，点「重试」。
 
 **额度显示「控制台会话已失效」？**
 SCNet 网页登录过期了。重新浏览器登录即可，模型调用不受影响。
 
 **请求返回 401 / 403 / 429？**
-检查套餐是否到期或额度用完，以及模型 ID 是否完整（大小写、日期和 `-Event` 后缀都要一致）。SCNet 的错误会原样交给 Magpie，方便它重试或切换账号。
+检查套餐是否到期或额度用完，以及模型 ID 是否完整（大小写、日期和 `-Event` 后缀都要一致）。SCNet 的错误会原样交给 Magpie。
 
 **使用限制**
 SCNet 规定 Token Plan 仅限本人在 AI 工具中交互式使用，不能用于自动化脚本、应用后端或批量调用，违规可能导致 Key 被封。详见[官方说明](https://www.scnet.cn/help/docs/mainsite/mass/plans/token-plan.html)。
 
 ## 隐私与安全
 
-- **读取什么：** 只读访问默认浏览器最近使用的那个资料里 `scnet.cn` 的 Cookie，在数据库查询阶段就限定域名和路径。不扫描其他资料，不复制整个 Cookie 数据库，不读其他网站、密码或浏览记录。钥匙串里的解密密钥只在本次登录的内存中使用，结束即清除。
-- **保存什么：** 套餐 Key、SCNet 控制台会话、套餐 ID 和模型列表，保存在 Magpie 的凭据文件 `~/.config/magpie/plugin-auth.json`（或 `$XDG_CONFIG_HOME/magpie/plugin-auth.json`）。
+- **Windows 读取什么：** 只读取插件自己启动的临时浏览器窗口（一次性临时资料）中 `scnet.cn` 的 Cookie；读取经 `127.0.0.1` 随机端口的本机 DevTools 协议完成，并在插件进程内按域名、路径、未分区、未过期过滤后才使用。不读取你日常浏览器的资料、其他网站、密码或历史；窗口结束后关闭浏览器并删除临时资料。
+- **macOS 读取什么：** 只读访问默认浏览器最近使用的那个资料里 `scnet.cn` 的 Cookie，在数据库查询阶段就限定域名和路径；不扫描其他资料，不复制整个 Cookie 数据库。钥匙串里的解密密钥只在本次登录的内存中使用，结束即清除。
+- **保存什么：** 套餐 Key、SCNet 控制台会话、套餐 ID 和模型列表，保存在 Magpie 的凭据文件 `~/.config/magpie/plugin-auth.json`（或 `$XDG_CONFIG_HOME/magpie/plugin-auth.json`；Windows 对应 `%USERPROFILE%\.config\magpie\plugin-auth.json`）。
 - **发往哪里：** 模型请求只发到 `https://api.scnet.cn/api/llm/v1/chat/completions`；控制台会话只发到 `https://www.scnet.cn` 的固定查询地址。两者都不跟随重定向，也不会混用。
-- **不会做：** 创建或重置 Key、购买套餐、修改浏览器或系统的安全设置。
+- **推荐链接：** 只在选择「使用推荐链接注册新账号（可选）」时打开官方 `https://www.scnet.cn/sso/register` 页面；不会把 Key 或 Cookie 发给推荐链接以外的地址。
+- **不会做：** 创建或重置 Key、购买套餐、修改日常浏览器或系统的安全设置。
 
 ## 技术信息
 
@@ -136,17 +170,33 @@ SCNet 规定 Token Plan 仅限本人在 AI 工具中交互式使用，不能用�
 | Provider ID | `scnet-token-plan` |
 | 模型 Base URL | `https://api.scnet.cn/api/llm/v1` |
 | 额度接口 | `https://www.scnet.cn/acx/charge/account/currentuser/tokenplan/list`（控制台内部接口，可能随网站更新变化） |
+| Windows 登录 | 临时浏览器资料 + `--remote-debugging-port=0`（仅 `127.0.0.1`）+ DevTools `Storage.getCookies` |
+| 推荐链接 | `https://www.scnet.cn/sso/register?...`（见 `referral.mjs`，推荐人 ID `11385253263`） |
 | 运行环境 | Magpie 内置 Bun；独立运行需 Node.js ≥ 22.13 |
 
 登录和额度的实现细节见 [docs/quota-api.md](docs/quota-api.md)。插件按 Magpie 的 OpenCode 插件接口编写，未在原生 OpenCode 中验证。
+
+## 与上游的关系
+
+- 上游：[bbingz/scnet-auth](https://github.com/bbingz/scnet-auth) v0.3.6（MIT）。原始版权与许可保留在 `LICENSE`。
+- 本版本改动：Windows 独立登录窗口、可选推荐链接注册入口、Windows 单元测试与 CI、文档更新。macOS 登录、额度与模型调用逻辑保持上游实现。
+- Provider ID 与账号存储格式不变，可无缝替换上游安装。
+
+## 本机验证记录（2026-12-24）
+
+- 环境：Windows 11 家庭版 10.0.26300、Microsoft Edge 159.0.4402.72、Magpie 0.1.7220（内置 Bun 1.5.0）。
+- 在真实 Magpie 中执行 `magpie plugin login scnet-token-plan`，选择「浏览器登录超算互联网（Windows 独立登录窗口）」，在独立 Edge 窗口完成真实账号登录：Magpie 自动识别账号、套餐模型 `DeepSeek-V4.1-Flash-1214-Event`，额度查询正常返回剩余 Credits 与到期时间。
+- `magpie provider test scnet-token-plan` 经插件真实调用成功（chat 请求约 1.7 秒完成）。
+- 登录窗口关闭后临时资料目录自动删除（Bun 实测约 1 秒内完成）；`npm test` 在 Windows 上 58 项通过/1 项跳过（symlink 权限用例）。
+- 推荐链接 `https://www.scnet.cn/sso/register?...` 实测返回 HTTP 200 的 SCNet 官方 `Sign Up` 页面；未使用全新账号走完整推荐注册（该轮询路径由单元测试覆盖，真实注册奖励以 SCNet 活动页为准）。
 
 ## 开发
 
 ```sh
 npm ci --ignore-scripts
-npm test                                   # 单元测试
+npm test                                   # 单元测试（Linux / macOS / Windows）
 npm pack --dry-run --ignore-scripts
-# macOS，已安装 Magpie 和 Bun：在隔离环境中跑真实 Magpie + 模拟 SCNet
+# macOS，已安装 Magpie 和 Bun：在隔离环境中跑真实 Magpie + 模拟 SCNet（上游集成脚本，仅 macOS）
 SCNET_TEST_BUN=/absolute/path/to/bun npm run test:magpie
 ```
 
@@ -156,4 +206,5 @@ SCNET_TEST_BUN=/absolute/path/to/bun npm run test:magpie
 
 - [SCNet Token Plan 说明](https://www.scnet.cn/help/docs/mainsite/mass/plans/token-plan.html)
 - [Magpie 插件指南](https://usemagpie.ai/docs/plugins)
+- [上游项目 bbingz/scnet-auth](https://github.com/bbingz/scnet-auth)
 - [更新记录](CHANGELOG.md)

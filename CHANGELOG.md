@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0 — 2026-12-24 (Windows port)
+
+- **Windows browser sign-in.** On Windows the plugin now opens its own temporary Microsoft Edge, Google Chrome or Brave window on SCNet's official page (default browser first, standard installs as fallback). After sign-in it reads only `scnet.cn` cookies through the local DevTools protocol (`127.0.0.1`, random port), saves the account, closes the window and deletes the temporary profile. Your everyday browser profile is not touched.
+- **Optional referral registration.** A second browser sign-in method opens the publisher's SCNet referral registration link (`inviterId=11385253263`) for new accounts. It is optional; existing accounts keep using the normal sign-in, and the plugin never applies the referral link unless that method is chosen. While a newly registered account has not claimed a Token Plan yet, the referral flow keeps waiting instead of failing at once.
+- macOS behaviour is unchanged: default browser plus Keychain, reading the browser's own SCNet session.
+- Windows unit tests, including the throwaway-profile session and cookie filtering; test suite and CI now also run on Windows.
+- Package renamed to `scnet-auth-windows`; provider ID stays `scnet-token-plan`, so existing Magpie accounts are kept.
+
 ## 0.3.6 — 2026-10-25
 
 - The plugin market card shows SCNet's own mark (the red "SCNet" of its website icon) instead of a generic puzzle piece; it is set in `package.json`'s `magpie.icon`. The provider and its accounts use the same picture in place of the blue "S" drawn for 0.2.0.
