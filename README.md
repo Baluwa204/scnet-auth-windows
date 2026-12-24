@@ -204,7 +204,7 @@ SCNet 规定 Token Plan 仅限本人在 AI 工具中交互式使用，不能用�
 - 环境：Windows 11 家庭版 10.0.26300、Microsoft Edge 159.0.4402.72、Magpie 0.1.7220（内置 Bun 1.5.0）。
 - 在真实 Magpie 中执行 `magpie plugin login scnet-token-plan`，选择「浏览器登录超算互联网（Windows 独立登录窗口）」，在独立 Edge 窗口完成真实账号登录：Magpie 自动识别账号、套餐模型 `DeepSeek-V4.1-Flash-1214-Event`，额度查询正常返回剩余 Credits 与到期时间。
 - `magpie provider test scnet-token-plan` 经插件真实调用成功（chat 请求约 1.7 秒完成）。
-- 通过 **连接大模型API新人量包（自动创建通用 Key）** 完成真实登录：新人礼包 `giftId 222642` 已领取（`received: true`），读取到 `GLM-5.3-Flash` 1 亿 + 新人 1000 万、`SCNet-Max` 3000 万 Tokens，共约 1.4 亿；插件自动创建并保存了一枚名为「Magpie 量包」的通用 Key。`magpie provider test scnet-token-plan GLM-5.3-Flash SCNet-Max` 两个模型均调用成功（约 1.6 秒）。Token Plan 账号与该量包账号可同时存在。
+- 通过 **连接大模型API新人量包（自动创建通用 Key）** 完成真实登录：新人礼包 `giftId 222642` 已领取（`received: true`），读取到 `GLM-5.3-Flash` 与 `SCNet-Max` 的量包，剩余约 1.5 亿 Tokens；插件自动创建并保存了一枚名为「Magpie 量包」的通用 Key。`magpie provider test scnet-token-plan GLM-5.3-Flash SCNet-Max` 两个模型均调用成功（约 1.6 秒）。Token Plan 账号与该量包账号可同时存在。
 - 登录窗口关闭后临时资料目录自动删除（Bun 实测约 1 秒内完成）；`npm test` 在 Windows 上 70 项通过/1 项跳过（symlink 权限用例）。
 - 推荐链接 `https://www.scnet.cn/sso/register?...` 实测返回 HTTP 200 的 SCNet 官方 `Sign Up` 页面；未使用全新账号走完整推荐注册（该轮询路径由单元测试覆盖，真实注册奖励以 SCNet 活动页为准）。
 
