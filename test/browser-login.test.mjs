@@ -36,7 +36,8 @@ test("official sign-in completes by itself and keeps the manual fallback", async
   assert.equal(hooks.auth.methods[0].type, "oauth")
   assert.equal(hooks.auth.methods[0].prompts, undefined)
   assert.equal(hooks.auth.methods[1].type, "oauth")
-  assert.equal(hooks.auth.methods[2].type, "api")
+  assert.equal(hooks.auth.methods[2].type, "oauth")
+  assert.equal(hooks.auth.methods[3].type, "api")
   const browser = fixtureBrowser()
   const auth = await login({ browserSession: browser, platform: "darwin" })
   assert.equal(new URL(auth.url).origin, "https://www.scnet.cn")
@@ -54,7 +55,7 @@ test("official sign-in completes by itself and keeps the manual fallback", async
 test("the referral registration link is an optional sign-in method that finishes the same way", async () => {
   api()
   const hooks = await SCNetAuthPlugin()
-  const referral = hooks.auth.methods[1]
+  const referral = hooks.auth.methods.find(method => method.label.includes("推荐链接"))
   assert.equal(referral.label, "使用推荐链接注册新账号（可选）")
   assert.equal(referral.prompts, undefined)
   const target = new URL(REFERRAL_URL)
@@ -121,6 +122,53 @@ test("a successful sign-in resolves only after the login window and temporary pr
   const got = await pending
   assert.equal(got.type, "success")
   assert.equal(settled, true)
+})
+
+test("general API sign-in polls through signed-out cookies, imports token packs and creates a general key", async () => {
+  let profileCalls = 0
+  const paths = []
+  mock.method(globalThis, "fetch", async (url, init) => {
+    const parsed = new URL(url)
+    paths.push(parsed.pathname)
+    assert.equal(parsed.origin, "https://www.scnet.cn")
+    assert.equal(init.redirect, "error")
+    assert.equal(new Headers(init.headers).has("authorization"), false)
+    switch (parsed.pathname) {
+      case "/acx/user/users/current-user-info":
+        if (++profileCalls < 2) return Response.json({ code: "401", msg: "用户未登录" })
+        return Response.json({ code: "0", data: { id: "u-1", userName: "测试账号" } })
+      case "/acx/user/customer/group/curuser-group-list":
+        return Response.json({ code: "0", data: [{ accountId: "acct-1", groupId: "grp-1", accountStatus: "Normal", isGroupLeader: "Leader" }] })
+      case "/home/subject/check-new-user":
+        return Response.json({ success: true, code: 0 })
+      case "/home/subject/new-user-gift/received":
+        return Response.json({ success: true, code: 0, data: [{ giftId: 222642, giftType: "MODEL", received: false }] })
+      case "/home/subject/new-user-gift/redeem":
+        return Response.json({ success: true, code: 0 })
+      case "/acx/charge/account/llmapi/resource/list/statistics":
+        return Response.json({ code: "0", data: { records: [{ id: "p1", resourceType: "llmapi", resourceId: "GLM-5.3-Flash", purchaseCount: "100000000", balance: "100000000", status: "enable", expireTime: "2027-01-23T23:59:59" }] } })
+      case "/acx/llm/api-key/create":
+        return Response.json({ code: "0", data: { id: "key-1", apiKeyName: "Magpie 量包", apiKey: "sk-general-test-1234567890" } })
+      default:
+        throw new Error(`unexpected request ${parsed.pathname}`)
+    }
+  })
+  const browser = fixtureBrowser()
+  const auth = await login({ browserSession: browser, platform: "win32", mode: "llmapi", timeoutMs: 2000, pollMs: 5 })
+  assert.match(auth.instructions, /大模型API/)
+  assert.match(auth.instructions, /Magpie 量包/)
+  const got = await auth.callback()
+  assert.equal(got.type, "success")
+  assert.equal(got.key, "sk-general-test-1234567890")
+  assert.deepEqual(got.metadata, {
+    email: "超算互联网 · 测试账号 · 大模型API 量包",
+    scnetUserId: "u-1", models: "GLM-5.3-Flash", plan: "llmapi", quota: "llmapi",
+    consoleCookie: "session=fixture", llmAccountId: "acct-1", llmGroupId: "grp-1",
+    llmKeyId: "key-1", llmKeyName: "Magpie 量包", newcomerGift: "claimed",
+  })
+  assert.equal(profileCalls, 2)
+  assert.equal(paths.includes("/home/subject/new-user-gift/redeem"), true)
+  assert.equal(browser.clear.mock.callCount(), 1)
 })
 
 test("a normal sign-in without any Token Plan still fails immediately with the plan hint", async () => {

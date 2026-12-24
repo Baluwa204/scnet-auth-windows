@@ -14,7 +14,9 @@ test("entry exposes one plugin with an API key login and preserves configured pr
   assert.equal(hooks.auth.provider, ID)
   assert.equal(hooks.auth.methods[0].type, "oauth")
   assert.equal(hooks.auth.methods[1].type, "oauth")
-  assert.equal(hooks.auth.methods[2].type, "api")
+  assert.equal(hooks.auth.methods[1].label, "连接大模型API新人量包（自动创建通用 Key）")
+  assert.equal(hooks.auth.methods[2].type, "oauth")
+  assert.equal(hooks.auth.methods[3].type, "api")
   const config = {}
   await hooks.config(config)
   assert.equal(config.provider[ID].api, "https://api.scnet.cn/api/llm/v1")
@@ -48,7 +50,7 @@ test("configured model limits survive account model selection", async () => {
 })
 
 test("model prompt rejects malformed IDs and keeps the exact Event suffix", () => {
-  const validate = hooks.auth.methods[2].prompts.find(p => p.key === "models").validate
+  const validate = hooks.auth.methods[3].prompts.find(p => p.key === "models").validate
   for (const value of [MODEL, "GLM-5.3,Kimi-K3"]) assert.equal(validate(value), undefined)
   for (const value of ["a,,b", ",", "two words", "../bad", ["a"]]) assert.match(validate(value), /模型|Model IDs|exact SCNet/)
 })

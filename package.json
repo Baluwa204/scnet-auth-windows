@@ -1,7 +1,7 @@
 {
   "name": "scnet-auth-windows",
-  "version": "0.4.0",
-  "description": "超算互联网 SCNet Token Plan for Magpie（Windows / macOS）：Windows 独立登录窗口与 macOS 默认浏览器自动登录、可选推荐链接注册、中文配置、Credits 额度查询与流式工具调用。",
+  "version": "0.5.0",
+  "description": "超算互联网 SCNet Token Plan for Magpie（Windows / macOS）：Windows 独立登录窗口与 macOS 默认浏览器自动登录、大模型API 新人量包与通用 API Key、可选推荐链接注册、Credits 额度查询与流式工具调用。",
   "type": "module",
   "main": "./index.mjs",
   "magpie": {
@@ -13,6 +13,7 @@
     "quota.mjs",
     "browser-login.mjs",
     "browser-session.mjs",
+    "llm-api.mjs",
     "windows-browser.mjs",
     "referral.mjs",
     "README.md",
@@ -34,6 +35,7 @@
     "auth",
     "scnet",
     "token-plan",
+    "llm-api",
     "deepseek"
   ],
   "repository": {

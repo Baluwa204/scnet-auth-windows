@@ -2,10 +2,12 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { EventEmitter } from "node:events"
 import { existsSync, writeFileSync } from "node:fs"
+import { mkdir, mkdtemp, rm, utimes } from "node:fs/promises"
+import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { LoginError } from "../browser-session.mjs"
 import {
-  createWindowsBrowserSession, findWindowsBrowser, scnetCookieHeader, windowsBrowserArgs, windowsBrowserPath,
+  createWindowsBrowserSession, findWindowsBrowser, scnetCookieHeader, sweepStaleProfiles, windowsBrowserArgs, windowsBrowserPath,
 } from "../windows-browser.mjs"
 
 const EDGE = "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe"
@@ -47,7 +49,7 @@ function fakeWindows({ cookies = () => [], writePort = true, connect: connectOve
     execute: async () => ({ stdout: `"${EDGE}" --single-argument %1\n` }),
     spawn, exists: p => p.toLowerCase() === EDGE.toLowerCase(), connect,
     stopTree: pid => { calls.stopTree.push(pid); child.exitCode = 0; child.emit("exit", 0) },
-    launchTimeoutMs: 2000, stopWaitMs: 20,
+    launchTimeoutMs: 2000, stopWaitMs: 20, sweep: async () => 0,
   }
   return { calls, options, profileDir: () => profileDir }
 }
@@ -160,4 +162,19 @@ test("CDP failures are sanitized and the standalone window flow is Windows-only"
   await assert.rejects(session.readCookie(), error => error instanceof LoginError && /暂时无法读取/.test(error.message) && !/private/.test(error.message))
   await session.clear()
   await assert.rejects(createWindowsBrowserSession({ platform: "darwin" }), /仅用于 Windows/)
+})
+
+test("stale throwaway profiles left by a slow shutdown are swept while recent and foreign folders stay", async t => {
+  const root = await mkdtemp(join(tmpdir(), "scnet-sweep-test-"))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const old = new Date(Date.now() - 3600000)
+  const now = new Date()
+  for (const name of ["scnet-auth-browser-oldone", "scnet-auth-browser-recent", "other-folder"]) {
+    await mkdir(join(root, name))
+    await utimes(join(root, name), name === "scnet-auth-browser-oldone" ? old : now, name === "scnet-auth-browser-oldone" ? old : now)
+  }
+  assert.equal(await sweepStaleProfiles({ root, maxAgeMs: 600000 }), 1)
+  assert.equal(existsSync(join(root, "scnet-auth-browser-oldone")), false)
+  assert.equal(existsSync(join(root, "scnet-auth-browser-recent")), true)
+  assert.equal(existsSync(join(root, "other-folder")), true)
 })

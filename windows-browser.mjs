@@ -1,6 +1,6 @@
 import { execFile, spawn as spawnProcess } from "node:child_process"
 import { existsSync } from "node:fs"
-import { mkdtemp, readFile, rm } from "node:fs/promises"
+import { mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join, win32 } from "node:path"
 import { setTimeout as delay } from "node:timers/promises"
@@ -152,6 +152,26 @@ function killTree(pid) {
   } catch { /* the window is already gone */ }
 }
 
+// Profiles left behind by a Windows lock that outlasted a cleanup are removed
+// on the next sign-in. Only directories with this plugin's own prefix and
+// older than ten minutes are considered.
+export async function sweepStaleProfiles({ root = tmpdir(), maxAgeMs = 10 * 60 * 1000 } = {}) {
+  let names = []
+  try { names = await readdir(root) } catch { return 0 }
+  let removed = 0
+  for (const name of names) {
+    if (!/^scnet-auth-browser-[A-Za-z0-9]+$/.test(name)) continue
+    const path = join(root, name)
+    try {
+      const info = await stat(path)
+      if (!info.isDirectory() || Date.now() - info.mtimeMs < maxAgeMs) continue
+      await rm(path, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+      removed++
+    } catch { /* locked by a closing browser or already gone */ }
+  }
+  return removed
+}
+
 // Windows browser sign-in uses a throwaway browser profile owned by this
 // attempt. Chromium locks the cookies database of the everyday profile while
 // the browser runs, so instead the plugin opens its own window on SCNet's
@@ -162,11 +182,13 @@ export async function createWindowsBrowserSession({
   signal, url, platform = process.platform, env = process.env,
   execute = run, spawn = spawnProcess, exists = existsSync, readText = path => readFile(path, "utf8"),
   makeTempDir = () => mkdtemp(join(tmpdir(), "scnet-auth-browser-")),
-  removeDir = path => rm(path, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }),
-  connect = connectCdp, stopTree = killTree, launchTimeoutMs = 20000, stopWaitMs = 2500,
+  removeDir = path => rm(path, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }),
+  connect = connectCdp, stopTree = killTree, launchTimeoutMs = 20000, stopWaitMs = 4000,
+  sweep = sweepStaleProfiles,
 } = {}) {
   if (platform !== "win32") throw new LoginError("独立登录窗口仅用于 Windows；此系统请使用高级手动配置")
   const browser = await findWindowsBrowser({ execute, env, exists })
+  try { await sweep() } catch { /* best effort */ }
   let profileDir
   try { profileDir = await makeTempDir() } catch { throw new LoginError("无法创建临时登录目录，请重试或使用高级手动配置") }
   const args = windowsBrowserArgs({ executable: browser.path, profileDir, url })
@@ -191,7 +213,7 @@ export async function createWindowsBrowserSession({
       const until = Date.now() + stopWaitMs
       while (!exited && Date.now() < until) await delay(100)
       if (!exited && child?.pid) stopTree(child.pid)
-      await delay(300)
+      await delay(800)
       try { await removeDir(profileDir) } catch { /* a later cleanup can finish */ }
     })()
     return cleaning

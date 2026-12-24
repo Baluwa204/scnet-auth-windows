@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.0 — 2026-12-24
+
+- **General 大模型API token packs (new sign-in method).** A second account type, **连接大模型API新人量包（自动创建通用 Key）**, connects the account's general 大模型API packages (e.g. the 1000 万 Tokens newcomer gift for `GLM-5.3-Flash`, or other packs such as `SCNet-Max`). It uses the same browser sign-in window, claims the **大模型API** newcomer gift (`identifies=TJG`, MODEL gift only, never the compute gifts) when eligible, reads the token packs for the account, and saves a general `sk-` key. If no general key is saved for this account yet, the plugin creates one named `Magpie 量包` in the SCNet console (scope ALL, service type model); existing keys are not modified, and later sign-ins reuse the saved key instead of creating another. Manual API-key setup is unchanged and still never creates keys.
+- **Token pack quota.** The account shows remaining Tokens, used / total, percentage and expiry per model (packs of the same model are grouped), e.g. `GLM-5.3-Flash 量包`, `SCNet-Max 量包`. A failed read only affects the display and keeps the sign-in.
+- **Model list from token packs.** Only models with a remaining, unexpired pack are exposed, so `GLM-5.3-Flash` and `SCNet-Max` appear next to the Token Plan model.
+- **Windows temp profile cleanup.** Sign-in now waits for the browser window and temporary profile to be removed before finishing; stale `scnet-auth-browser-*` folders older than ten minutes are swept on the next sign-in.
+- Unit tests for the general API flow, quota mapping, gift claiming and stale profile sweeping; docs updated.
+
 ## 0.4.0 — 2026-12-24 (Windows port)
 
 - **Windows browser sign-in.** On Windows the plugin now opens its own temporary Microsoft Edge, Google Chrome or Brave window on SCNet's official page (default browser first, standard installs as fallback). After sign-in it reads only `scnet.cn` cookies through the local DevTools protocol (`127.0.0.1`, random port), saves the account, closes the window and deletes the temporary profile. Your everyday browser profile is not touched.

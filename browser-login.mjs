@@ -1,5 +1,6 @@
 import { createBrowserSession, LoginError } from "./browser-session.mjs"
 import { createWindowsBrowserSession } from "./windows-browser.mjs"
+import { llmAccountInfo } from "./llm-api.mjs"
 import { setTimeout as delay } from "node:timers/promises"
 import { date, hasCredits, planId, planName } from "./quota.mjs"
 
@@ -12,7 +13,12 @@ const PATHS = {
   catalog: "/llm/api/package/overview?packageType=TokenPlan",
 }
 
-class SignedOut extends LoginError {}
+class SignedOut extends LoginError {
+  constructor(message) {
+    super(message)
+    this.signedOut = true
+  }
+}
 export class NoTokenPlan extends LoginError {}
 
 async function json(path, cookie, signal) {
@@ -87,9 +93,13 @@ export async function accountInfo(cookie, signal) {
 // plugin reads that browser's own SCNet session. Windows: the plugin opens a
 // throwaway browser window on the official page and reads its session over
 // the local DevTools protocol. Either way there is nothing else to confirm.
-export async function startBrowserLogin({ timeoutMs = 300000, pollMs = 2500, browserSession, platform = process.platform, url = LOGIN_URL, referral = false } = {}) {
+export async function startBrowserLogin({
+  timeoutMs = 300000, pollMs = 2500, browserSession, platform = process.platform,
+  url = LOGIN_URL, referral = false, mode = "tokenplan", account,
+} = {}) {
   const abort = new AbortController()
   const windows = platform === "win32"
+  const llmapi = mode === "llmapi"
   const browser = browserSession ?? (windows
     ? await createWindowsBrowserSession({ signal: abort.signal, url, platform })
     : await createBrowserSession({ signal: abort.signal }))
@@ -116,13 +126,23 @@ export async function startBrowserLogin({ timeoutMs = 300000, pollMs = 2500, bro
         if (ended) return
         if (cookie) {
           try {
-            const info = await accountInfo(cookie, abort.signal)
-            return finish({ type: "success", key: info.key, metadata: {
-              email: `超算互联网 · ${info.user} · ${info.plan.name}`,
-              scnetUserId: info.userId, models: info.plan.models, plan: "custom", quota: "console", consoleCookie: cookie, quotaPlan: info.plan.id,
-            } })
+            const info = llmapi
+              ? await llmAccountInfo(cookie, abort.signal, { account })
+              : await accountInfo(cookie, abort.signal)
+            const metadata = llmapi
+              ? {
+                  email: `超算互联网 · ${info.user} · ${info.plan.name}`,
+                  scnetUserId: info.userId, models: info.plan.models, plan: "llmapi", quota: "llmapi",
+                  consoleCookie: cookie, llmAccountId: info.accountId, llmGroupId: info.groupId,
+                  llmKeyId: info.keyId, llmKeyName: info.keyName, newcomerGift: info.newcomerGift,
+                }
+              : {
+                  email: `超算互联网 · ${info.user} · ${info.plan.name}`,
+                  scnetUserId: info.userId, models: info.plan.models, plan: "custom", quota: "console", consoleCookie: cookie, quotaPlan: info.plan.id,
+                }
+            return finish({ type: "success", key: info.key, metadata })
           } catch (error) {
-            if (error instanceof SignedOut) { /* keep polling */ }
+            if (error instanceof SignedOut || error?.signedOut === true) { /* keep polling */ }
             // A new account created through the referral link may need a moment
             // on SCNet to claim its Token Plan; keep watching instead of failing.
             else if (referral && error instanceof NoTokenPlan) lastProblem = error.message
@@ -136,9 +156,12 @@ export async function startBrowserLogin({ timeoutMs = 300000, pollMs = 2500, bro
     }
   }
   const minutes = Math.max(1, Math.round(timeoutMs / 60000))
+  const action = llmapi
+    ? "自动读取账号下的大模型API Tokens 量包（如新人礼包，符合条件时会自动领取大模型API 新人礼包），并在 SCNet 控制台创建一把名为「Magpie 量包」的通用 API Key 存入 Magpie（不改动你已有的 Key）"
+    : "自动读取账号、现有套餐密钥和额度并完成连接"
   const instructions = windows
-    ? `已打开一个仅供本次登录使用的 ${browser.name} 独立窗口${referral ? "（超算互联网推荐链接注册页）" : "（超算互联网官网登录页）"}。请在窗口中完成注册或登录；插件只读取这个临时窗口里 scnet.cn 的会话，不影响你日常浏览器的登录状态。成功后自动读取账号、现有套餐密钥和额度并完成连接，无需复制 Cookie，随后自动关闭窗口并删除临时登录资料。${minutes} 分钟内有效。`
-    : `${referral ? "请在 " + browser.name + " 中完成超算互联网推荐链接的注册或登录。" : "请在 " + browser.name + " 的官网页面登录。"}插件仅只读获取此浏览器当前资料（${browser.profile || "当前资料"}）中 scnet.cn 的会话；macOS 如弹出钥匙串提示，请允许本次读取。登录后自动读取账号、现有套餐密钥和额度并完成连接，无需复制 Cookie 或安装扩展。${minutes} 分钟内有效。`
+    ? `已打开一个仅供本次登录使用的 ${browser.name} 独立窗口${referral ? "（超算互联网推荐链接注册页）" : "（超算互联网官网登录页）"}。请在窗口中完成注册或登录；插件只读取这个临时窗口里 scnet.cn 的会话，不影响你日常浏览器的登录状态。成功后${action}，无需复制 Cookie，随后自动关闭窗口并删除临时登录资料。${minutes} 分钟内有效。`
+    : `${referral ? "请在 " + browser.name + " 中完成超算互联网推荐链接的注册或登录。" : "请在 " + browser.name + " 的官网页面登录。"}插件仅只读获取此浏览器当前资料（${browser.profile || "当前资料"}）中 scnet.cn 的会话；macOS 如弹出钥匙串提示，请允许本次读取。登录后${action}，无需复制 Cookie 或安装扩展。${minutes} 分钟内有效。`
   return { url, opened: windows, method: "auto", instructions,
     callback() { if (!started && !ended) { started = true; void watch() }; return result },
   }

@@ -76,5 +76,5 @@ test("management never authorizes a new sign-in and does not appear outside Magp
   assert.equal(result.type, "failed")
   assert.deepEqual(f.calls, [])
   const hooks = await SCNetAuthPlugin()
-  assert.equal(hooks.auth.methods.length, 3)
+  assert.equal(hooks.auth.methods.length, 4)
 })

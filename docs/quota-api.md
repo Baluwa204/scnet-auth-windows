@@ -12,6 +12,10 @@ All console requests go to `https://www.scnet.cn/acx` with the session cookie, a
 | `GET /charge/account/currentuser/tokenplan/list` | The account's Token Plan subscriptions and their Credits |
 | `GET /llm/api-key/token-plan/query` | The existing Token Plan key (read only; never created or reset) |
 | `GET /llm/api/package/overview?packageType=TokenPlan` (optionally `&code=`) | The models of a plan, matched by its `resourceId` |
+| `GET /user/customer/group/curuser-group-list?start=0&limit=50` | The team account id (`accountId`) used by the 大模型API calls |
+| `POST /charge/account/llmapi/resource/list/statistics` (body `{accountId}`) | The account's general 大模型API token packs (balance / purchaseCount in Tokens) |
+| `POST /llm/api-key/create` | Creates one general `sk-` key named `Magpie 量包` when no general key is saved for this account |
+| `GET /home/subject/check-new-user?identifies=TJG`, `GET /home/subject/new-user-gift/received`, `POST /home/subject/new-user-gift/redeem` | New-user eligibility, gift status and claiming (only the `MODEL` gift is ever redeemed) |
 
 Responses are expected as `{code: "0", data: ...}`. A business code `401`/`403` means signed out; any other shape fails with a Chinese message, without echoing the upstream body. An anonymous request to these paths returns code `401` ("用户未登录").
 
@@ -45,6 +49,17 @@ A second `oauth` method, **使用推荐链接注册新账号（可选）**, open
 
 Because a newly registered account may land on the activity page before it has claimed a Token Plan, the referral flow treats `NoTokenPlan` as "keep polling" and remembers the last reason for the timeout message. A normal sign-in still fails at once when the account has no active Token Plan.
 
+### General 大模型API token packs
+
+The second `oauth` method, **连接大模型API新人量包（自动创建通用 Key）**, connects the account's general 「大模型API」 Tokens packs (`mode: "llmapi"` in `browser-login.mjs`, implemented in `llm-api.mjs`):
+
+1. It resolves the user and picks the team account from `curuser-group-list` (the `Leader` group first, otherwise the first enabled one).
+2. It checks `check-new-user?identifies=TJG`. When eligible, it reads `new-user-gift/received` and redeems only the `MODEL` gift (e.g. `giftId 222642`, 10,000,000 Tokens for `GLM-5.3-Flash`). Compute gifts are left untouched. Already received, not eligible, ended or unavailable are non-fatal and recorded as `newcomerGift`.
+3. It reads `llmapi/resource/list/statistics` and keeps packs that are enabled, have a positive `resourceId`, positive `purchaseCount`, non-negative `balance` and an expiry in the future. Models with remaining Tokens become the account's model list.
+4. It saves the account with `plan: "llmapi"`, `quota: "llmapi"`, `consoleCookie`, `llmAccountId`, `llmGroupId`, `llmKeyId`, `llmKeyName` and `newcomerGift`. If the same SCNet user + account already has a saved general key, that key is reused and no new key is created. Otherwise one general key named `Magpie 量包` (`serviceTypes: ["model"]`, `accessibleModelScope: "ALL"`) is created and its `sk-` value saved. Masked or missing keys fail instead of being stored.
+
+Usage for these accounts calls the same statistics endpoint and reports remaining Tokens, per-model used / total, percentage and expiry (packs of the same model are grouped). A failed read returns an error in the usage card with `signIn: "kept"`; the inference key is never affected.
+
 ### Choosing the plan
 
 SCNet allows one Token Plan per account at a time and one key per subscription. The plugin keeps subscriptions that are enabled and not expired, and refuses duplicate IDs. Among those it prefers one with Credits left (an exhausted plan can sit beside a newly bought one), and then the one that ends first. If that plan's models can't be read, from the subscription row or from the catalog by its `resourceId`, sign-in fails and points to manual setup; models are never guessed.
@@ -59,6 +74,8 @@ The account is saved as an API-key sign-in with this metadata:
 | `scnetUserId` | SCNet user ID |
 | `models` | The plan's model IDs, comma-separated |
 | `quota`, `consoleCookie`, `quotaPlan` | `console`, the SCNet session cookie, and the plan's `resourceAccountId` |
+
+General 大模型API accounts are saved the same way, with `key` being the general `sk-` key and metadata `plan: llmapi`, `quota: llmapi`, `consoleCookie`, `llmAccountId`, `llmGroupId`, `llmKeyId`, `llmKeyName`, `newcomerGift` instead of `quotaPlan`.
 
 ## Credits
 

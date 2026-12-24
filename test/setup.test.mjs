@@ -4,7 +4,7 @@ import { test, afterEach, mock } from "node:test"
 import { SCNetAuthPlugin } from "../index.mjs"
 
 const hooks = await SCNetAuthPlugin()
-const method = hooks.auth.methods[2]
+const method = hooks.auth.methods.find(item => item.type === "api" && Array.isArray(item.prompts))
 const MODEL = "DeepSeek-V4.1-Flash-1017-Event"
 const auth = (metadata = {}) => ({ type: "api", key: "fixture-key", metadata })
 const row = (extra = {}) => ({ resourceAccountId: "plan-1", name: "DeepSeek 活动套餐", status: "enable", totalAmount: "60000", usedAmount: "1234.5", maxExpireTime: "2099-11-24 23:59:59", ...extra })
@@ -162,5 +162,59 @@ test("custom models and label validation also apply when prompt validation is by
   for (const extra of [{ label: "" }, { label: "line\nbreak" }, { plan: "custom", models: "" }, { plan: "custom" }, { plan: "tampered" }, { quota: "console", consoleCookie: "session=fixture" }]) {
     const got = await method.authorize({ label: "测试", plan: "event", quota: "skip", ...extra })
     assert.equal(got.type, "failed")
+  }
+})
+
+test("general API usage maps each token pack to Tokens, remaining balance and expiry", async () => {
+  mock.method(globalThis, "fetch", async (url, init) => {
+    assert.equal(url, "https://www.scnet.cn/acx/charge/account/llmapi/resource/list/statistics")
+    assert.equal(init.method, "POST")
+    assert.equal(init.redirect, "error")
+    assert.equal(init.headers.Cookie, "session=test-session")
+    assert.equal(new Headers(init.headers).has("authorization"), false)
+    assert.deepEqual(JSON.parse(init.body), { accountId: "acct-1" })
+    assert.ok(init.signal instanceof AbortSignal)
+    return Response.json({ code: "0", data: { records: [
+      { id: "p1", resourceType: "llmapi", resourceId: "GLM-5.3-Flash", purchaseCount: "100000000", balance: "90000000", status: "enable", expireTime: "2027-01-23T23:59:59" },
+      { id: "p4", resourceType: "llmapi", resourceId: "GLM-5.3-Flash", purchaseCount: "10000000", balance: "10000000", status: "enable", expireTime: "2027-01-23T23:59:59" },
+      { id: "p2", resourceType: "llmapi", resourceId: "SCNet-Max", purchaseCount: "30000000", balance: "30000000", status: "enable", expireTime: "2026-12-31T23:59:59" },
+      { id: "p3", resourceType: "llmapi", resourceId: "Expired-Model", purchaseCount: "1000000", balance: "1000000", status: "enable", expireTime: "2000-01-01T00:00:00" },
+    ] } })
+  })
+  const got = await hooks.auth.usage(async () => auth({ email: "超算互联网 · 测试 · 大模型API 量包", quota: "llmapi", consoleCookie: "session=test-session", llmAccountId: "acct-1" }))
+  assert.equal(got.user, "超算互联网 · 测试 · 大模型API 量包")
+  assert.equal(got.plan, "大模型API 量包")
+  assert.equal(got.balance, "1.3 亿 Tokens")
+  assert.equal(got.signIn, "kept")
+  assert.equal(got.windows.length, 2)
+  assert.equal(got.windows[0].name, "GLM-5.3-Flash 量包")
+  assert.equal(got.windows[0].used, 10000000 / 110000000 * 100)
+  assert.equal(got.windows[0].amount, 10000000)
+  assert.equal(got.windows[0].limit, 110000000)
+  assert.equal(got.windows[0].unit, "Tokens")
+  assert.match(got.windows[0].display, /剩余 1 亿 Tokens/)
+  assert.match(got.windows[0].display, /到期 2027-01-23/)
+  assert.match(got.windows[0].display, /2 个量包/)
+  assert.equal(got.windows[1].name, "SCNet-Max 量包")
+  assert.equal(got.windows[1].used, 0)
+  assert.match(got.windows[1].display, /剩余 3,000 万 Tokens/)
+  assert.match(got.windows[1].display, /到期 2026-12-31/)
+})
+
+test("general API usage errors keep sign-in and never expose the console session", async () => {
+  for (const response of [
+    () => Response.json({ code: "401", msg: "secret server message" }),
+    () => new Response("secret server message", { status: 403 }),
+    () => Response.json({ code: "0", data: { records: [{ balance: "x" }] } }),
+    () => { throw new Error("session=test-session secret server message") },
+  ]) {
+    mock.method(globalThis, "fetch", response)
+    const got = await hooks.auth.usage(async () => auth({ quota: "llmapi", consoleCookie: "session=test-session", llmAccountId: "acct-1" }))
+    assert.ok(got.error)
+    assert.equal(got.signIn, "kept")
+    assert.equal(got.balance, undefined)
+    assert.equal(got.windows, undefined)
+    assert.doesNotMatch(JSON.stringify(got), /test-session|secret server message/)
+    mock.restoreAll()
   }
 })
